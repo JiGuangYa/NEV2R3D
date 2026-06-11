@@ -1,0 +1,63 @@
+"app.title" = "NEV2R3D";
+"app.subtitle" = "Convert NEV files to R3D for DaVinci Resolve RED workflow";
+
+"tab.convert" = "Convert";
+"tab.media" = "Media";
+
+"dropZone.hint" = "Drop .NEV files or folders here";
+"dropZone.selectFiles" = "Select Files...";
+"dropZone.selectFolder" = "Select Folder...";
+
+"fileList.count" = "%d files added";
+"fileList.empty" = "No files";
+"fileList.clear" = "Clear";
+"fileList.remove" = "Remove";
+
+"status.pending" = "Pending";
+"status.converting" = "Converting...";
+"status.completed" = "→ R3D";
+"status.verified" = "Verified";
+"status.skipped" = "Already exists";
+"status.alreadyVerified" = "Already verified";
+"status.failed" = "Failed";
+
+"output.label" = "Output:";
+"output.placeholder" = "Select output directory";
+"output.select" = "Select...";
+"output.skipExisting" = "Skip existing files";
+
+"action.start" = "Start Conversion";
+"action.cancel" = "Cancel";
+
+"progress.format" = "%d/%d";
+"storage.info" = "Needed: %@ · Free: %@ · After copy: %@";
+"storage.unavailable" = "Needed: %@ · Free space unavailable";
+"storage.insufficient" = "Not enough free space";
+"manifest.written" = "Manifest: %@";
+"manifest.failed" = "Manifest write failed: %@";
+
+"error.sourceNotFound" = "Source file not found: %@";
+"error.outputNotWritable" = "Output directory is not writable: %@";
+"error.outputExists" = "Output file already exists: %@";
+"error.verificationFailed" = "Verification failed for %@: expected %@, got %@";
+"error.copyFailed" = "Copy failed: %@";
+
+"notification.title" = "Conversion Complete";
+"notification.body" = "%d files converted successfully";
+
+"media.title" = "Media Browser";
+"media.folderLabel" = "Folder:";
+"media.folderPlaceholder" = "Select a video folder";
+"media.selectFolder" = "Browse...";
+"media.refresh" = "Refresh";
+"media.count" = "%d videos";
+"media.empty" = "No videos";
+"media.noSelection" = "No video selected";
+"media.previous" = "Previous";
+"media.next" = "Next";
+"media.addSelected" = "Add to Convert";
+"media.proxyLabel" = "Proxy";
+"media.previewOriginal" = "Previewing original";
+"media.previewProxy" = "Previewing proxy: %@";
+"media.previewR3D" = "Previewing temporary R3D link";
+"media.previewLoading" = "Loading preview...";

@@ -1,0 +1,106 @@
+import Foundation
+
+public enum ConversionStatus: String, Sendable {
+    case pending
+    case converting
+    case completed
+    case verified
+    case skipped
+    case failed
+
+    package var isReadyForConversion: Bool {
+        switch self {
+        case .pending, .skipped, .failed:
+            return true
+        case .converting, .completed, .verified:
+            return false
+        }
+    }
+}
+
+package enum WindowMetrics {
+    package static let defaultWidth: CGFloat = 920
+    package static let defaultHeight: CGFloat = 680
+    package static let minimumWidth: CGFloat = 720
+    package static let minimumHeight: CGFloat = 560
+    package static let maximumWidth: CGFloat = 1180
+}
+
+package enum LocalizationKey: String, CaseIterable {
+    case appTitle = "app.title"
+    case appSubtitle = "app.subtitle"
+
+    case tabConvert = "tab.convert"
+    case tabMedia = "tab.media"
+
+    case dropZoneHint = "dropZone.hint"
+    case dropZoneSelectFiles = "dropZone.selectFiles"
+    case dropZoneSelectFolder = "dropZone.selectFolder"
+
+    case fileListCount = "fileList.count"
+    case fileListEmpty = "fileList.empty"
+    case fileListClear = "fileList.clear"
+    case fileListRemove = "fileList.remove"
+
+    case statusPending = "status.pending"
+    case statusConverting = "status.converting"
+    case statusCompleted = "status.completed"
+    case statusVerified = "status.verified"
+    case statusSkipped = "status.skipped"
+    case statusAlreadyVerified = "status.alreadyVerified"
+    case statusFailed = "status.failed"
+
+    case outputLabel = "output.label"
+    case outputPlaceholder = "output.placeholder"
+    case outputSelect = "output.select"
+    case outputSkipExisting = "output.skipExisting"
+
+    case actionStart = "action.start"
+    case actionCancel = "action.cancel"
+
+    case progressFormat = "progress.format"
+    case storageInfo = "storage.info"
+    case storageUnavailable = "storage.unavailable"
+    case storageInsufficient = "storage.insufficient"
+    case manifestWritten = "manifest.written"
+    case manifestFailed = "manifest.failed"
+
+    case errorSourceNotFound = "error.sourceNotFound"
+    case errorOutputNotWritable = "error.outputNotWritable"
+    case errorOutputExists = "error.outputExists"
+    case errorVerificationFailed = "error.verificationFailed"
+    case errorCopyFailed = "error.copyFailed"
+
+    case notificationTitle = "notification.title"
+    case notificationBody = "notification.body"
+
+    case mediaTitle = "media.title"
+    case mediaFolderLabel = "media.folderLabel"
+    case mediaFolderPlaceholder = "media.folderPlaceholder"
+    case mediaSelectFolder = "media.selectFolder"
+    case mediaRefresh = "media.refresh"
+    case mediaCount = "media.count"
+    case mediaEmpty = "media.empty"
+    case mediaNoSelection = "media.noSelection"
+    case mediaPrevious = "media.previous"
+    case mediaNext = "media.next"
+    case mediaAddSelected = "media.addSelected"
+    case mediaProxyLabel = "media.proxyLabel"
+    case mediaPreviewOriginal = "media.previewOriginal"
+    case mediaPreviewProxy = "media.previewProxy"
+    case mediaPreviewR3D = "media.previewR3D"
+    case mediaPreviewLoading = "media.previewLoading"
+}
+
+package enum L10n {
+    package static let bundle = Bundle.module
+
+    package static func string(_ key: LocalizationKey) -> String {
+        bundle.localizedString(forKey: key.rawValue, value: nil, table: nil)
+    }
+
+    package static func string(_ key: LocalizationKey, _ arguments: CVarArg...) -> String {
+        let format = bundle.localizedString(forKey: key.rawValue, value: nil, table: nil)
+        return String(format: format, arguments: arguments)
+    }
+}

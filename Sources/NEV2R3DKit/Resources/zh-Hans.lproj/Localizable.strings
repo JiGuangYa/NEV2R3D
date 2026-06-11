@@ -1,0 +1,63 @@
+"app.title" = "NEV2R3D";
+"app.subtitle" = "将 NEV 文件转换为 R3D 格式用于达芬奇 RED 工作流";
+
+"tab.convert" = "转换";
+"tab.media" = "媒体";
+
+"dropZone.hint" = "拖拽 .NEV 文件或文件夹到此处";
+"dropZone.selectFiles" = "选择文件...";
+"dropZone.selectFolder" = "选择文件夹...";
+
+"fileList.count" = "已添加 %d 个文件";
+"fileList.empty" = "暂无文件";
+"fileList.clear" = "清空";
+"fileList.remove" = "移除";
+
+"status.pending" = "等待中";
+"status.converting" = "转换中...";
+"status.completed" = "→ R3D";
+"status.verified" = "已验证";
+"status.skipped" = "已存在";
+"status.alreadyVerified" = "已存在且已验证";
+"status.failed" = "写入失败";
+
+"output.label" = "输出到:";
+"output.placeholder" = "请选择输出目录";
+"output.select" = "选择...";
+"output.skipExisting" = "跳过已存在的文件";
+
+"action.start" = "开始转换";
+"action.cancel" = "取消";
+
+"progress.format" = "%d/%d";
+"storage.info" = "需要：%@ · 可用：%@ · 复制后：%@";
+"storage.unavailable" = "需要：%@ · 无法读取可用空间";
+"storage.insufficient" = "可用空间不足";
+"manifest.written" = "清单：%@";
+"manifest.failed" = "清单写入失败：%@";
+
+"error.sourceNotFound" = "找不到源文件：%@";
+"error.outputNotWritable" = "输出目录不可写：%@";
+"error.outputExists" = "输出文件已存在：%@";
+"error.verificationFailed" = "%@ 校验失败：应为 %@，实际 %@";
+"error.copyFailed" = "复制失败：%@";
+
+"notification.title" = "转换完成";
+"notification.body" = "已成功转换 %d 个文件";
+
+"media.title" = "媒体浏览器";
+"media.folderLabel" = "文件夹:";
+"media.folderPlaceholder" = "请选择视频文件夹";
+"media.selectFolder" = "浏览...";
+"media.refresh" = "刷新";
+"media.count" = "%d 个视频";
+"media.empty" = "暂无视频";
+"media.noSelection" = "未选择视频";
+"media.previous" = "上一个";
+"media.next" = "下一个";
+"media.addSelected" = "加入转换";
+"media.proxyLabel" = "代理";
+"media.previewOriginal" = "正在预览原文件";
+"media.previewProxy" = "正在预览代理：%@";
+"media.previewR3D" = "正在用临时 R3D 链接预览";
+"media.previewLoading" = "正在加载预览...";
