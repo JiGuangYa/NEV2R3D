@@ -6,6 +6,7 @@ public enum FileConverter {
         case outputDirectoryNotWritable(URL)
         case outputAlreadyExists(URL)
         case verificationFailed(source: URL, output: URL, expectedBytes: Int64, actualBytes: Int64)
+        case deleteOriginalFailed(URL, underlying: Error)
         case copyFailed(underlying: Error)
 
         public var errorDescription: String? {
@@ -18,13 +19,15 @@ public enum FileConverter {
                 return "Output file already exists: \(url.lastPathComponent)"
             case .verificationFailed(_, let output, let expectedBytes, let actualBytes):
                 return "Verification failed for \(output.lastPathComponent): expected \(expectedBytes) bytes, got \(actualBytes) bytes"
+            case .deleteOriginalFailed(let url, let error):
+                return "Failed to delete original file \(url.lastPathComponent): \(error.localizedDescription)"
             case .copyFailed(let error):
                 return "Copy failed: \(error.localizedDescription)"
             }
         }
     }
 
-    public static func convert(source: URL, outputDirectory: URL) throws -> URL {
+    public static func convert(source: URL, outputDirectory: URL, verify: Bool = true) throws -> URL {
         let fm = FileManager.default
 
         guard fm.fileExists(atPath: source.path) else {
@@ -43,10 +46,10 @@ public enum FileConverter {
             .appendingPathComponent(source.deletingPathExtension().lastPathComponent)
             .appendingPathExtension("R3D")
 
-        return try convert(source: source, outputURL: outputURL, outputRootDirectory: outputDirectory)
+        return try convert(source: source, outputURL: outputURL, outputRootDirectory: outputDirectory, verify: verify)
     }
 
-    public static func convert(source: URL, outputURL: URL, outputRootDirectory: URL) throws -> URL {
+    public static func convert(source: URL, outputURL: URL, outputRootDirectory: URL, verify: Bool = true) throws -> URL {
         let fm = FileManager.default
         let sourceURL = source.standardizedFileURL
         let destinationURL = outputURL.standardizedFileURL
@@ -75,8 +78,26 @@ public enum FileConverter {
             throw ConversionError.copyFailed(underlying: error)
         }
 
-        try verifyCopiedFile(source: sourceURL, output: destinationURL)
+        if verify {
+            try verifyCopiedFile(source: sourceURL, output: destinationURL)
+        }
+
         return destinationURL
+    }
+
+    public static func deleteOriginal(source: URL) throws {
+        let sourceURL = source.standardizedFileURL
+        let fm = FileManager.default
+
+        guard fm.fileExists(atPath: sourceURL.path) else {
+            throw ConversionError.sourceNotFound(sourceURL)
+        }
+
+        do {
+            try fm.removeItem(at: sourceURL)
+        } catch {
+            throw ConversionError.deleteOriginalFailed(sourceURL, underlying: error)
+        }
     }
 
     public static func verifyCopiedFile(source: URL, output: URL) throws {

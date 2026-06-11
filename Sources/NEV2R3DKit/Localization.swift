@@ -54,6 +54,8 @@ package enum LocalizationKey: String, CaseIterable {
     case outputPlaceholder = "output.placeholder"
     case outputSelect = "output.select"
     case outputSkipExisting = "output.skipExisting"
+    case outputVerifyAfterConversion = "output.verifyAfterConversion"
+    case outputDeleteOriginalAfterConversion = "output.deleteOriginalAfterConversion"
 
     case actionStart = "action.start"
     case actionCancel = "action.cancel"
@@ -69,6 +71,7 @@ package enum LocalizationKey: String, CaseIterable {
     case errorOutputNotWritable = "error.outputNotWritable"
     case errorOutputExists = "error.outputExists"
     case errorVerificationFailed = "error.verificationFailed"
+    case errorDeleteOriginalFailed = "error.deleteOriginalFailed"
     case errorCopyFailed = "error.copyFailed"
 
     case notificationTitle = "notification.title"

@@ -25,6 +25,8 @@
 "output.placeholder" = "Select output directory";
 "output.select" = "Select...";
 "output.skipExisting" = "Skip existing files";
+"output.verifyAfterConversion" = "Verify after conversion";
+"output.deleteOriginalAfterConversion" = "Delete original files after conversion";
 
 "action.start" = "Start Conversion";
 "action.cancel" = "Cancel";
@@ -40,6 +42,7 @@
 "error.outputNotWritable" = "Output directory is not writable: %@";
 "error.outputExists" = "Output file already exists: %@";
 "error.verificationFailed" = "Verification failed for %@: expected %@, got %@";
+"error.deleteOriginalFailed" = "Failed to delete original file %@: %@";
 "error.copyFailed" = "Copy failed: %@";
 
 "notification.title" = "Conversion Complete";

@@ -103,6 +103,16 @@ public struct MainView: View {
                 .foregroundStyle(.secondary)
                 .disabled(controller.isConverting)
 
+            Toggle(L10n.string(.outputVerifyAfterConversion), isOn: $controller.verifyAfterConversion)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .disabled(controller.isConverting)
+
+            Toggle(L10n.string(.outputDeleteOriginalAfterConversion), isOn: $controller.deleteOriginalAfterConversion)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .disabled(controller.isConverting)
+
             if let storagePreflight = controller.storagePreflight {
                 HStack(spacing: 6) {
                     Image(systemName: storagePreflight.hasEnoughSpace ? "externaldrive.fill" : "exclamationmark.triangle.fill")

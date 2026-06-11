@@ -25,6 +25,8 @@
 "output.placeholder" = "请选择输出目录";
 "output.select" = "选择...";
 "output.skipExisting" = "跳过已存在的文件";
+"output.verifyAfterConversion" = "校验转换结果";
+"output.deleteOriginalAfterConversion" = "转换后删除原文件";
 
 "action.start" = "开始转换";
 "action.cancel" = "取消";
@@ -40,6 +42,7 @@
 "error.outputNotWritable" = "输出目录不可写：%@";
 "error.outputExists" = "输出文件已存在：%@";
 "error.verificationFailed" = "%@ 校验失败：应为 %@，实际 %@";
+"error.deleteOriginalFailed" = "删除原文件 %@ 失败：%@";
 "error.copyFailed" = "复制失败：%@";
 
 "notification.title" = "转换完成";
