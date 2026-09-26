@@ -12,6 +12,16 @@ public final class MediaBrowserController: ObservableObject {
     @Published public private(set) var errorMessage: String?
     @Published public private(set) var previewSource: VideoPreviewSource?
     public let player = AVPlayer()
+    package let lutLibrary = LUTLibraryController()
+    @Published package private(set) var lutError: String?
+    private var lutTask: Task<Void, Never>?
+    private var lutRevision = UUID()
+    private var playerObservation: NSKeyValueObservation?
+
+    package var supportsLUT: Bool {
+        guard let source = previewSource else { return false }
+        return ["mp4", "mov", "m4v"].contains(source.url.pathExtension.lowercased())
+    }
 
     private var scanTask: Task<Void, Never>?
     private var previewTask: Task<Void, Never>?
@@ -19,7 +29,54 @@ public final class MediaBrowserController: ObservableObject {
     private let previewTemporaryDirectory = FileManager.default.temporaryDirectory
         .appendingPathComponent("NEV2R3DPreview", isDirectory: true)
 
-    public init() {}
+    public init() {
+        lutLibrary.onChange = { [weak self] in self?.updateLUT() }
+    }
+
+    private func updateLUT() {
+        lutTask?.cancel()
+        lutRevision = UUID()
+        let revision = lutRevision
+        lutError = nil
+        guard let item = player.currentItem else { return }
+        guard supportsLUT, lutLibrary.state.enabled, let id = lutLibrary.state.selectedID else {
+            item.videoComposition = nil
+            refreshPausedFrame(item)
+            return
+        }
+        lutTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let cube = try await lutLibrary.store.cube(id: id)
+                guard !Task.isCancelled, lutRevision == revision, player.currentItem === item else { return }
+                let composition = try await LUTVideoComposition.make(asset: item.asset, cube: cube) { [weak self] in
+                    Task { @MainActor [weak self] in self?.handleLUTFailure(revision: revision) }
+                }
+                guard !Task.isCancelled, lutRevision == revision, player.currentItem === item else { return }
+                item.videoComposition = composition
+                refreshPausedFrame(item)
+            } catch {
+                guard lutRevision == revision else { return }
+                item.videoComposition = nil
+                lutError = error.localizedDescription
+                refreshPausedFrame(item)
+            }
+        }
+    }
+
+    private func refreshPausedFrame(_ item: AVPlayerItem) {
+        guard player.rate == 0 else { return }
+        let time = item.currentTime()
+        if time.isNumeric { item.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: nil) }
+    }
+
+    private func handleLUTFailure(revision: UUID) {
+        guard lutRevision == revision, let item = player.currentItem else { return }
+        lutRevision = UUID()
+        item.videoComposition = nil
+        lutError = L10n.string(.lutRenderError)
+        refreshPausedFrame(item)
+    }
 
     public var selectedVideo: VideoItem? {
         guard let selectedVideoID else { return nil }
@@ -48,6 +105,8 @@ public final class MediaBrowserController: ObservableObject {
     public func scanFolder(_ url: URL) async {
         scanTask?.cancel()
         previewTask?.cancel()
+        lutTask?.cancel()
+        lutRevision = UUID()
         player.pause()
         player.replaceCurrentItem(with: nil)
         folderURL = url
@@ -129,6 +188,8 @@ public final class MediaBrowserController: ObservableObject {
 
     private func loadSelectedVideo(autoplay: Bool) {
         previewTask?.cancel()
+        lutTask?.cancel()
+        lutRevision = UUID()
         player.pause()
 
         guard let selectedVideo else {
@@ -166,7 +227,24 @@ public final class MediaBrowserController: ObservableObject {
         guard self.selectedVideoID == selectedVideoID else { return }
 
         previewSource = source
-        player.replaceCurrentItem(with: AVPlayerItem(url: source.url))
+        let item = AVPlayerItem(url: source.url)
+        player.replaceCurrentItem(with: item)
+        playerObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.player.currentItem === item else { return }
+                self.lutError = item.error?.localizedDescription ?? L10n.string(.lutRenderError)
+                if item.videoComposition != nil {
+                    let replacement = AVPlayerItem(url: source.url)
+                    let time = item.currentTime()
+                    let rate = self.player.rate
+                    self.player.replaceCurrentItem(with: replacement)
+                    if time.isNumeric { self.player.seek(to: time) }
+                    if rate != 0 { self.player.playImmediately(atRate: rate) }
+                }
+            }
+        }
+        updateLUT()
         player.seek(to: .zero)
         isLoadingPreview = false
 

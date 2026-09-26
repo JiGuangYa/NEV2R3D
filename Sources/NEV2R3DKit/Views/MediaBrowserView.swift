@@ -4,6 +4,8 @@ import SwiftUI
 @MainActor
 public struct MediaBrowserView: View {
     @ObservedObject private var controller: MediaBrowserController
+    @State private var isManagingLUTs = false
+    @State private var isChoosingLUT = false
     @State private var expandedVideoIDs: Set<UUID> = []
     private let isActive: Bool
     private let addToConversion: ([URL]) -> Void
@@ -22,11 +24,17 @@ public struct MediaBrowserView: View {
         VStack(alignment: .leading, spacing: 14) {
             header
             folderBar
+            LUTToolbar(library: controller.lutLibrary, isManaging: $isManagingLUTs, isChoosing: $isChoosingLUT)
+            if let error = controller.lutError {
+                Text(verbatim: error).font(.caption).foregroundStyle(.red)
+            } else if controller.previewSource != nil && !controller.supportsLUT {
+                Text(verbatim: L10n.string(.lutNotApplicable)).font(.caption).foregroundStyle(.secondary)
+            }
             browserBody
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(
-            MediaKeyboardShortcutView(isActive: isActive) { key in
+            MediaKeyboardShortcutView(isActive: isActive && !isManagingLUTs && !isChoosingLUT) { key in
                 handleKeyboardShortcut(key)
             }
         )
@@ -462,6 +470,8 @@ private final class ShortcutMonitorView: NSView {
                   self.isActive,
                   self.window != nil,
                   NSApp.keyWindow === self.window,
+                  !(self.window?.firstResponder is NSTextView),
+                  self.window?.attachedSheet == nil,
                   event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
                   let shortcut = MediaKeyboardShortcut(event: event)
             else {

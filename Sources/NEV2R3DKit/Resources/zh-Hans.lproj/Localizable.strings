@@ -64,3 +64,19 @@
 "media.previewProxy" = "正在预览代理：%@";
 "media.previewR3D" = "正在用临时 R3D 链接预览";
 "media.previewLoading" = "正在加载预览...";
+
+"lut.enabled" = "启用 LUT";
+"lut.select" = "选择 LUT…";
+"lut.manage" = "管理 LUT 库";
+"lut.search" = "搜索 LUT";
+"lut.empty" = "导入 .cube 文件建立 LUT 库。";
+"lut.hint" = "请选择与素材匹配的 LUT。预览按 N-Log → Rec.709 SDR 使用，不额外叠加 Log 转换。";
+"lut.importFiles" = "导入文件…";
+"lut.importFolder" = "导入文件夹…";
+"lut.delete" = "删除";
+"lut.done" = "完成";
+"lut.invalid" = "无效的 3D .cube 文件（支持 2–65 点）。";
+"lut.unsupported" = "不支持 1D、混合或扩展 LUT 格式。";
+"lut.renderError" = "LUT 预览失败，已恢复原始预览。";
+"lut.notApplicable" = "LUT 适用于 MP4/MOV/M4V 预览，当前素材不应用 LUT。";
+"lut.importSummary" = "新增 %d · 重复 %d · 失败 %d";

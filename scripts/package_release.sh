@@ -2,6 +2,16 @@
 
 set -euo pipefail
 
+# Command Line Tools may omit SDK SwiftUI macro plugins shipped with Xcode.
+if [[ -z "${DEVELOPER_DIR:-}" && "$(xcode-select -p)" == */CommandLineTools ]]; then
+  for developer_dir in /Applications/Xcode.app/Contents/Developer /Applications/Xcode-beta.app/Contents/Developer; do
+    if [[ -d "$developer_dir" ]]; then
+      export DEVELOPER_DIR="$developer_dir"
+      break
+    fi
+  done
+fi
+
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
 LOCALIZATION_CODES_FILE="$ROOT_DIR/Localization/supported_localizations.txt"

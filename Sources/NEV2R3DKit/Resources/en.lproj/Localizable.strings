@@ -64,3 +64,19 @@
 "media.previewProxy" = "Previewing proxy: %@";
 "media.previewR3D" = "Previewing temporary R3D link";
 "media.previewLoading" = "Loading preview...";
+
+"lut.enabled" = "Enable LUT";
+"lut.select" = "Select LUT…";
+"lut.manage" = "Manage LUT Library";
+"lut.search" = "Search LUTs";
+"lut.empty" = "Import .cube files to build your library.";
+"lut.hint" = "Use a LUT matching your footage. Preview expects N-Log → Rec.709 SDR; no extra Log conversion is applied.";
+"lut.importFiles" = "Import Files…";
+"lut.importFolder" = "Import Folder…";
+"lut.delete" = "Delete";
+"lut.done" = "Done";
+"lut.invalid" = "Invalid 3D .cube file (supported dimensions: 2–65).";
+"lut.unsupported" = "1D, mixed, or extended LUT formats are not supported.";
+"lut.renderError" = "LUT preview failed. Original preview restored.";
+"lut.notApplicable" = "LUT is available for MP4/MOV/M4V previews; it is not applied to this source.";
+"lut.importSummary" = "Added %d · Duplicates %d · Failed %d";

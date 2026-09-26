@@ -15,6 +15,7 @@ let package = Package(
         )
     ],
     targets: [
+        .testTarget(name: "NEV2R3DKitTests", dependencies: ["NEV2R3DKit"]),
         .target(
             name: "NEV2R3DKit",
             resources: [

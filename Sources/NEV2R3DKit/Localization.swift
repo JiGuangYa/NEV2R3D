@@ -27,6 +27,22 @@ package enum WindowMetrics {
 }
 
 package enum LocalizationKey: String, CaseIterable {
+    case lutEnabled = "lut.enabled"
+    case lutSelect = "lut.select"
+    case lutManage = "lut.manage"
+    case lutSearch = "lut.search"
+    case lutEmpty = "lut.empty"
+    case lutHint = "lut.hint"
+    case lutImportFiles = "lut.importFiles"
+    case lutImportFolder = "lut.importFolder"
+    case lutDelete = "lut.delete"
+    case lutDone = "lut.done"
+    case lutInvalid = "lut.invalid"
+    case lutUnsupported = "lut.unsupported"
+    case lutRenderError = "lut.renderError"
+    case lutNotApplicable = "lut.notApplicable"
+    case lutImportSummary = "lut.importSummary"
+
     case appTitle = "app.title"
     case appSubtitle = "app.subtitle"
 
