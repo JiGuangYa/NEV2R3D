@@ -3,20 +3,22 @@ import XCTest
 @testable import NEV2R3DKit
 
 final class ConversionTests: XCTestCase {
+    // One fixed suite, cleared around every test: a fresh name per test leaves a plist behind
+    // in ~/Library/Preferences each time, because removing the domain doesn't delete its file.
+    private static let defaultsSuiteName = "NEV2R3DTests"
     private var root: URL!
-    private var defaultsSuiteName: String!
     private var defaults: UserDefaults!
 
     override func setUpWithError() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
-        defaultsSuiteName = "NEV2R3DTests.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: defaultsSuiteName)
+        defaults = UserDefaults(suiteName: Self.defaultsSuiteName)
+        defaults.removePersistentDomain(forName: Self.defaultsSuiteName)
     }
 
     override func tearDownWithError() throws {
         try? FileManager.default.removeItem(at: root)
-        defaults.removePersistentDomain(forName: defaultsSuiteName)
+        defaults.removePersistentDomain(forName: Self.defaultsSuiteName)
     }
 
     // MARK: - FileScanner
