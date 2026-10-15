@@ -5,11 +5,6 @@ public struct StoragePreflight: Sendable {
     public let availableBytes: Int64?
     public let totalBytes: Int64?
 
-    public var remainingBytes: Int64? {
-        guard let availableBytes else { return nil }
-        return availableBytes - requiredBytes
-    }
-
     public var hasEnoughSpace: Bool {
         guard let availableBytes else { return true }
         return availableBytes >= requiredBytes
