@@ -6,6 +6,7 @@ public struct MainView: View {
     @StateObject private var mediaBrowserController: MediaBrowserController
     @State private var selectedTab: MainTab = .convert
     @State private var isConfirmingDeleteOriginal = false
+    @State private var overwriteCandidate: ConversionItem?
 
     public init(controller: ConversionController) {
         _controller = ObservedObject(wrappedValue: controller)
@@ -24,7 +25,9 @@ public struct MainView: View {
                 controller: mediaBrowserController,
                 isActive: selectedTab == .media
             ) { urls in
-                controller.addFiles(urls: urls)
+                Task {
+                    await controller.addFiles(urls: urls)
+                }
                 selectedTab = .convert
             }
             .tabItem {
@@ -42,6 +45,7 @@ public struct MainView: View {
             maxHeight: .infinity,
             alignment: .topLeading
         )
+        .background(WindowCloseGuard(isClosable: !controller.isConverting))
         .onAppear {
             CompletionNotifier.requestAuthorization()
         }
@@ -52,7 +56,9 @@ public struct MainView: View {
         VStack(alignment: .leading, spacing: 16) {
             header
             DropZoneView(controller: controller)
-            FileListView(controller: controller)
+            FileListView(controller: controller) { item in
+                requestStart(overwriting: item)
+            }
             outputSection
             bottomBar
         }
@@ -153,20 +159,29 @@ public struct MainView: View {
     private var bottomBar: some View {
         VStack(spacing: 12) {
             if controller.isConverting, let progress = controller.progress {
-                HStack(spacing: 10) {
-                    ProgressView(value: Double(progress.completed), total: Double(progress.total))
-                        .progressViewStyle(.linear)
-
-                    Text(progressText(progress))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                .transition(.opacity)
+                ProgressView(value: progress.fractionCompleted)
+                    .progressViewStyle(.linear)
+                    .transition(.opacity)
             }
 
-            HStack {
-                Spacer()
+            HStack(spacing: 12) {
+                if controller.isConverting, let progress = controller.progress {
+                    Text(verbatim: currentFileText(progress))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+
+                    Spacer(minLength: 8)
+
+                    Text(verbatim: progressText(progress))
+                        .lineLimit(1)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .layoutPriority(1)
+                } else {
+                    Spacer()
+                }
 
                 if controller.isConverting {
                     Button(role: .destructive) {
@@ -178,11 +193,7 @@ public struct MainView: View {
                     .controlSize(.large)
                 } else {
                     Button(L10n.string(.actionStart)) {
-                        if controller.deleteOriginalAfterConversion {
-                            isConfirmingDeleteOriginal = true
-                        } else {
-                            startConversion()
-                        }
+                        requestStart()
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
@@ -192,13 +203,17 @@ public struct MainView: View {
                         isPresented: $isConfirmingDeleteOriginal
                     ) {
                         Button(L10n.string(.confirmDeleteAction), role: .destructive) {
-                            startConversion()
+                            performStart()
                         }
-                        Button(L10n.string(.actionCancel), role: .cancel) {}
+                        Button(L10n.string(.actionCancel), role: .cancel) {
+                            overwriteCandidate = nil
+                        }
                     } message: {
                         Text(verbatim: L10n.string(
                             .confirmDeleteMessage,
-                            controller.items.filter { $0.status.isReadyForConversion }.count
+                            overwriteCandidate == nil
+                                ? controller.items.filter { $0.status.isReadyForConversion }.count
+                                : 1
                         ))
                     }
                 }
@@ -206,17 +221,76 @@ public struct MainView: View {
         }
     }
 
-    private func startConversion() {
+    private func requestStart(overwriting item: ConversionItem? = nil) {
+        overwriteCandidate = item
+        if controller.deleteOriginalAfterConversion {
+            isConfirmingDeleteOriginal = true
+        } else {
+            performStart()
+        }
+    }
+
+    private func performStart() {
+        let item = overwriteCandidate
+        overwriteCandidate = nil
         Task {
-            await controller.startConversion()
+            if let item {
+                await controller.overwriteExistingOutput(of: item)
+            } else {
+                await controller.startConversion()
+            }
+        }
+    }
+
+    private func currentFileText(_ progress: ConversionProgress) -> String {
+        let percent = Int((progress.currentPhaseFraction * 100).rounded(.down))
+        switch progress.currentPhase {
+        case .copying:
+            return "\(progress.currentFileName) · \(L10n.string(.progressCopying, percent))"
+        case .verifying:
+            return "\(progress.currentFileName) · \(L10n.string(.progressVerifying, percent))"
+        case nil:
+            return progress.currentFileName
         }
     }
 
     private func progressText(_ progress: ConversionProgress) -> String {
-        let count = L10n.string(.progressFormat, progress.completed, progress.total)
-        let bytes = FileListView.sizeFormatter.string(fromByteCount: progress.processedBytes)
-        return "\(count) · \(bytes)"
+        let formatter = FileListView.sizeFormatter
+        var parts = [
+            L10n.string(.progressFormat, progress.completed, progress.total),
+            "\(formatter.string(fromByteCount: progress.processedBytes)) / \(formatter.string(fromByteCount: progress.totalBytes))"
+        ]
+        if let bytesPerSecond = progress.bytesPerSecond {
+            parts.append(L10n.string(.progressSpeed, formatter.string(fromByteCount: Int64(bytesPerSecond))))
+        }
+        if let seconds = progress.estimatedSecondsRemaining, let remaining = Self.remainingText(seconds) {
+            parts.append(L10n.string(.progressRemaining, remaining))
+        }
+        return parts.joined(separator: " · ")
     }
+
+    // Rounded up to 5 s or 1 min so the estimate doesn't flicker on every update.
+    private static func remainingText(_ seconds: Double) -> String? {
+        if seconds < 60 {
+            return secondsFormatter.string(from: max((seconds / 5).rounded(.up) * 5, 5))
+        }
+        return minutesFormatter.string(from: (seconds / 60).rounded(.up) * 60)
+    }
+
+    private static let secondsFormatter: DateComponentsFormatter = {
+        let formatter = DateComponentsFormatter()
+        formatter.allowedUnits = [.second]
+        formatter.unitsStyle = .abbreviated
+        return formatter
+    }()
+
+    private static let minutesFormatter: DateComponentsFormatter = {
+        let formatter = DateComponentsFormatter()
+        formatter.allowedUnits = [.hour, .minute]
+        formatter.unitsStyle = .abbreviated
+        formatter.maximumUnitCount = 2
+        return formatter
+    }()
 
     private func storageText(_ storagePreflight: StoragePreflight) -> String {
         let required = FileListView.sizeFormatter.string(fromByteCount: storagePreflight.requiredBytes)
@@ -254,4 +328,42 @@ public struct MainView: View {
 private enum MainTab: Hashable {
     case convert
     case media
+}
+
+/// Closing the window quits the app, so it is disabled while a conversion is running; ⌘Q still
+/// works and asks first.
+private struct WindowCloseGuard: NSViewRepresentable {
+    let isClosable: Bool
+
+    func makeNSView(context: Context) -> CloseGuardView {
+        let view = CloseGuardView()
+        view.isClosable = isClosable
+        return view
+    }
+
+    func updateNSView(_ nsView: CloseGuardView, context: Context) {
+        nsView.isClosable = isClosable
+    }
+}
+
+private final class CloseGuardView: NSView {
+    var isClosable = true {
+        didSet {
+            apply()
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        apply()
+    }
+
+    private func apply() {
+        guard let window else { return }
+        if isClosable {
+            window.styleMask.insert(.closable)
+        } else {
+            window.styleMask.remove(.closable)
+        }
+    }
 }

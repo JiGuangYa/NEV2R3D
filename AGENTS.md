@@ -134,8 +134,8 @@ final class ConversionController: ObservableObject {
     @Published var isConverting: Bool = false
     @Published var progress: ConversionProgress?   // current progress info
 
-    // Add files from drag-drop or file picker
-    func addFiles(urls: [URL])
+    // Add files from drag-drop or file picker; scans off the main actor (isScanning meanwhile)
+    func addFiles(urls: [URL]) async
 
     // Remove all items
     func clearAll()
@@ -148,12 +148,22 @@ final class ConversionController: ObservableObject {
 
     // Cancel in-progress conversion
     func cancelConversion()
+
+    // Convert one item whose output conflicted; the old output goes to the Trash
+    func overwriteExistingOutput(of item: ConversionItem) async
 }
 
 struct ConversionProgress: Sendable {
     let completed: Int
     let total: Int
     let currentFileName: String
+    let currentPhase: ConversionPhase?      // .copying / .verifying
+    let currentPhaseFraction: Double
+    let processedBytes: Int64
+    let totalBytes: Int64
+    let fractionCompleted: Double           // copy and verification each count as one pass
+    let bytesPerSecond: Double?             // over the last 5 s
+    let estimatedSecondsRemaining: Double?
 }
 ```
 
@@ -169,6 +179,14 @@ Conversion runs on a background task via `Task { }`. Files are processed sequent
 Cancellation: check `Task.isCancelled` between files; it is also forwarded into the running copy or verification.
 
 Deleting originals requires verification: enabling `deleteOriginalAfterConversion` enables `verifyAfterConversion`, and disabling verification disables deletion. The UI asks for confirmation before starting a batch that deletes originals.
+
+Progress is tracked in bytes: the copy callback and the verification loop write into a `TransferCounter`, which the controller samples four times a second to publish `progress`.
+
+While converting, a `ProcessInfo` activity keeps the system awake, the window's close button is disabled, and ⌘Q asks for confirmation; confirming cancels the batch (removing the partial file) before quitting.
+
+A failed item whose output conflicts (already exists, or differs from the source) offers "Overwrite". The new copy is verified first, then the old output is moved to the Trash, never deleted, since it may be another clip's only copy.
+
+Settings: the output directory, `skipExisting` and `verifyAfterConversion` are stored in `UserDefaults`; `deleteOriginalAfterConversion` always starts off. A remembered output directory that isn't mounted at launch stays in defaults but isn't shown.
 
 ## UI Specification
 

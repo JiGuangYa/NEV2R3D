@@ -7,11 +7,13 @@ public final class ConversionController: ObservableObject {
     @Published public var outputDirectory: URL?
     @Published public var skipExisting: Bool = true {
         didSet {
+            defaults.set(skipExisting, forKey: SettingsKey.skipExisting)
             refreshStoragePreflight()
         }
     }
     @Published public var verifyAfterConversion: Bool = true {
         didSet {
+            defaults.set(verifyAfterConversion, forKey: SettingsKey.verifyAfterConversion)
             if !verifyAfterConversion {
                 deleteOriginalAfterConversion = false
             }
@@ -25,18 +27,42 @@ public final class ConversionController: ObservableObject {
         }
     }
     @Published public var isConverting: Bool = false
+    @Published public private(set) var isScanning = false
     @Published public var progress: ConversionProgress?
     @Published public var storagePreflight: StoragePreflight?
     @Published public var lastManifestURL: URL?
     @Published public var manifestErrorMessage: String?
 
-    private var conversionTask: Task<Void, Never>?
+    package var discardExistingOutput: @Sendable (URL) throws -> Void = {
+        try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
+    }
 
-    public init() {}
+    private let defaults: UserDefaults
+    private var conversionTask: Task<Void, Never>?
+    private var activeScanCount = 0
+    private var scanGeneration = 0
+    private var batchProgress: BatchProgress?
+
+    /// Deleting originals is deliberately not remembered: it should be a choice made per session.
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        skipExisting = defaults.object(forKey: SettingsKey.skipExisting) as? Bool ?? true
+        verifyAfterConversion = defaults.object(forKey: SettingsKey.verifyAfterConversion) as? Bool ?? true
+
+        // A remembered directory on a drive that isn't mounted stays in defaults for next launch.
+        var isDirectory: ObjCBool = false
+        if let path = defaults.string(forKey: SettingsKey.outputDirectory),
+           FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
+           isDirectory.boolValue {
+            outputDirectory = URL(fileURLWithPath: path, isDirectory: true)
+        }
+        refreshStoragePreflight()
+    }
 
     public var canStart: Bool {
         outputDirectory != nil
             && !isConverting
+            && !isScanning
             && items.contains { $0.status.isReadyForConversion }
             && storagePreflight?.hasEnoughSpace != false
     }
@@ -45,13 +71,29 @@ public final class ConversionController: ObservableObject {
         items.filter { $0.status == .pending }
     }
 
-    public func addFiles(urls: [URL]) {
+    public func addFiles(urls: [URL]) async {
+        let generation = scanGeneration
         let outputDir = outputDirectory ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        let scanned = FileScanner.scanFiles(urls: urls)
-        let existingPaths = Set(items.map { $0.sourceURL.standardizedFileURL.path })
-        let newItems = scanned.map {
-            ConversionItem(sourceURL: $0.url, outputDirectory: outputDir, sourceRootURL: $0.sourceRootURL)
+        activeScanCount += 1
+        isScanning = true
+        defer {
+            activeScanCount -= 1
+            isScanning = activeScanCount > 0
         }
+
+        let newItems = (try? await Self.runInBackground {
+            FileScanner.scanFiles(urls: urls).map {
+                ConversionItem(
+                    sourceURL: $0.url,
+                    outputDirectory: outputDir,
+                    sourceRootURL: $0.sourceRootURL,
+                    fileSize: $0.fileSize
+                )
+            }
+        }) ?? []
+
+        guard generation == scanGeneration else { return }
+        let existingPaths = Set(items.map { $0.sourceURL.standardizedFileURL.path })
         items.append(contentsOf: newItems.filter { !existingPaths.contains($0.sourceURL.standardizedFileURL.path) })
         assignUniqueOutputURLs()
         refreshStoragePreflight()
@@ -59,6 +101,7 @@ public final class ConversionController: ObservableObject {
 
     public func clearAll() {
         guard !isConverting else { return }
+        scanGeneration += 1
         items.removeAll()
         progress = nil
         lastManifestURL = nil
@@ -88,11 +131,13 @@ public final class ConversionController: ObservableObject {
     public func updateOutputDirectory(_ url: URL) {
         guard !isConverting else { return }
         outputDirectory = url
+        defaults.set(url.path, forKey: SettingsKey.outputDirectory)
         lastManifestURL = nil
         manifestErrorMessage = nil
         for index in items.indices {
             items[index].status = .pending
             items[index].errorMessage = nil
+            items[index].hasOutputConflict = false
         }
         assignUniqueOutputURLs()
         progress = nil
@@ -100,12 +145,34 @@ public final class ConversionController: ObservableObject {
     }
 
     public func startConversion() async {
+        await runConversion(of: nil, overwriting: [])
+    }
+
+    /// Converts one item again over an output that conflicted with it. The old output goes to
+    /// the Trash rather than being deleted, since it may be another clip's only copy.
+    public func overwriteExistingOutput(of item: ConversionItem) async {
+        guard items.first(where: { $0.id == item.id })?.hasOutputConflict == true else { return }
+        await runConversion(of: [item.id], overwriting: [item.id])
+    }
+
+    public func cancelConversion() {
+        conversionTask?.cancel()
+    }
+
+    package func cancelConversionAndWait() async {
+        guard let task = conversionTask else { return }
+        task.cancel()
+        await task.value
+    }
+
+    private func runConversion(of requestedIDs: [UUID]?, overwriting: Set<UUID>) async {
         refreshStoragePreflight()
         guard canStart, let outputDir = outputDirectory else { return }
-        let itemIDs = items
-            .filter { $0.status.isReadyForConversion }
-            .map(\.id)
-        guard !itemIDs.isEmpty else { return }
+        let batch = items.filter {
+            $0.status.isReadyForConversion && (requestedIDs?.contains($0.id) ?? true)
+        }
+        guard !batch.isEmpty else { return }
+        let itemIDs = batch.map(\.id)
 
         let shouldSkipExisting = skipExisting
         let shouldVerify = verifyAfterConversion
@@ -113,13 +180,30 @@ public final class ConversionController: ObservableObject {
         let batchID = UUID()
         lastManifestURL = nil
         manifestErrorMessage = nil
-        for index in items.indices where items[index].status.isReadyForConversion {
+        for index in items.indices where itemIDs.contains(items[index].id) {
             items[index].status = .pending
             items[index].errorMessage = nil
+            items[index].hasOutputConflict = false
         }
 
         isConverting = true
-        progress = ConversionProgress(completed: 0, total: itemIDs.count, currentFileName: "", processedBytes: 0)
+        batchProgress = BatchProgress(
+            total: batch.count,
+            totalBytes: batch.reduce(Int64(0)) { $0 + $1.fileSize },
+            verifies: shouldVerify
+        )
+        publishProgress()
+
+        let activity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiated, .idleSystemSleepDisabled],
+            reason: "Converting NEV files"
+        )
+        let ticker = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                self?.publishProgress()
+            }
+        }
 
         let task = Task { [weak self] in
             guard let self else { return }
@@ -129,15 +213,16 @@ public final class ConversionController: ObservableObject {
                 skipExisting: shouldSkipExisting,
                 verifyAfterConversion: shouldVerify,
                 deleteOriginalAfterConversion: shouldDeleteOriginal,
+                overwriting: overwriting,
                 batchID: batchID
             )
         }
         conversionTask = task
         await task.value
-    }
 
-    public func cancelConversion() {
-        conversionTask?.cancel()
+        ticker.cancel()
+        ProcessInfo.processInfo.endActivity(activity)
+        batchProgress = nil
     }
 
     private func convertItems(
@@ -146,11 +231,9 @@ public final class ConversionController: ObservableObject {
         skipExisting: Bool,
         verifyAfterConversion: Bool,
         deleteOriginalAfterConversion: Bool,
+        overwriting: Set<UUID>,
         batchID: UUID
     ) async {
-        let total = itemIDs.count
-        var completed = 0
-        var processedBytes: Int64 = 0
         var convertedCount = 0
 
         defer {
@@ -171,20 +254,29 @@ public final class ConversionController: ObservableObject {
             guard !Task.isCancelled else { break }
             guard let item = items.first(where: { $0.id == itemID }) else { continue }
 
-            progress = ConversionProgress(
-                completed: completed,
-                total: total,
-                currentFileName: item.sourceURL.lastPathComponent,
-                processedBytes: processedBytes
+            let counter = TransferCounter()
+            let reportProgress: FileConverter.ProgressHandler = { phase, bytes in
+                counter.record(phase, bytes: bytes)
+            }
+            batchProgress?.current = CurrentTransfer(
+                name: item.sourceURL.lastPathComponent,
+                size: item.fileSize,
+                counter: counter
             )
+            publishProgress()
 
             do {
-                if FileManager.default.fileExists(atPath: item.outputURL.path) {
+                let overwrite = overwriting.contains(itemID)
+                if !overwrite && FileManager.default.fileExists(atPath: item.outputURL.path) {
                     guard skipExisting else {
                         throw FileConverter.ConversionError.outputAlreadyExists(item.outputURL)
                     }
 
-                    try await checkExistingOutput(of: item, compareContents: verifyAfterConversion)
+                    try await checkExistingOutput(
+                        of: item,
+                        compareContents: verifyAfterConversion,
+                        progress: reportProgress
+                    )
                     setStatus(
                         of: itemID,
                         to: .skipped,
@@ -193,12 +285,16 @@ public final class ConversionController: ObservableObject {
                 } else {
                     setStatus(of: itemID, to: .converting)
 
+                    let discardExisting = discardExistingOutput
                     let output = try await Self.runInBackground {
                         try FileConverter.convert(
                             source: item.sourceURL,
                             outputURL: item.outputURL,
                             outputRootDirectory: outputDirectory,
-                            verify: verifyAfterConversion
+                            verify: verifyAfterConversion,
+                            overwrite: overwrite,
+                            discardExisting: discardExisting,
+                            progress: reportProgress
                         )
                     }
 
@@ -221,17 +317,16 @@ public final class ConversionController: ObservableObject {
                 }
                 break
             } catch {
-                setStatus(of: itemID, to: .failed, errorMessage: errorMessage(for: error))
+                setStatus(
+                    of: itemID,
+                    to: .failed,
+                    errorMessage: errorMessage(for: error),
+                    outputConflict: Self.isOutputConflict(error)
+                )
             }
 
-            completed += 1
-            processedBytes += item.fileSize
-            progress = ConversionProgress(
-                completed: completed,
-                total: total,
-                currentFileName: item.sourceURL.lastPathComponent,
-                processedBytes: processedBytes
-            )
+            batchProgress?.finishCurrent()
+            publishProgress()
             if let finalItem = items.first(where: { $0.id == itemID }) {
                 await appendManifestEntry(for: finalItem, batchID: batchID, outputDirectory: outputDirectory)
             }
@@ -239,13 +334,65 @@ public final class ConversionController: ObservableObject {
         }
     }
 
-    private func checkExistingOutput(of item: ConversionItem, compareContents: Bool) async throws {
+    private func publishProgress() {
+        guard var batch = batchProgress else { return }
+
+        let snapshot = batch.current?.counter.snapshot ?? TransferCounter.Snapshot()
+        let currentSize = batch.current?.size ?? 0
+        let copied = min(snapshot.copiedBytes, currentSize)
+        let verified = min(snapshot.verifiedBytes, currentSize)
+
+        batch.throughput.record(
+            bytes: batch.finishedTransferredBytes + snapshot.copiedBytes + snapshot.verifiedBytes,
+            at: ProcessInfo.processInfo.systemUptime
+        )
+        batchProgress = batch
+
+        // Verification reads the whole file again, so it counts as much work as the copy.
+        let workPerByte: Int64 = batch.verifies ? 2 : 1
+        let totalWork = batch.totalBytes * workPerByte
+        let doneWork = batch.finishedBytes * workPerByte + copied + (batch.verifies ? verified : 0)
+        let fraction = totalWork > 0
+            ? min(Double(doneWork) / Double(totalWork), 1)
+            : Double(batch.completed) / Double(max(batch.total, 1))
+        let speed = batch.throughput.bytesPerSecond.flatMap { $0 > 0 ? $0 : nil }
+
+        let phaseBytes: Int64
+        switch snapshot.phase {
+        case .copying:
+            phaseBytes = copied
+        case .verifying:
+            phaseBytes = verified
+        case nil:
+            phaseBytes = 0
+        }
+
+        progress = ConversionProgress(
+            completed: batch.completed,
+            total: batch.total,
+            currentFileName: batch.current?.name ?? "",
+            currentPhase: snapshot.phase,
+            currentPhaseFraction: currentSize > 0 ? Double(phaseBytes) / Double(currentSize) : 0,
+            processedBytes: batch.finishedBytes + copied,
+            totalBytes: batch.totalBytes,
+            fractionCompleted: fraction,
+            bytesPerSecond: speed,
+            estimatedSecondsRemaining: speed.map { Double(max(totalWork - doneWork, 0)) / $0 }
+        )
+    }
+
+    private func checkExistingOutput(
+        of item: ConversionItem,
+        compareContents: Bool,
+        progress: @escaping FileConverter.ProgressHandler
+    ) async throws {
         do {
             try await Self.runInBackground {
                 try FileConverter.verifyCopiedFile(
                     source: item.sourceURL,
                     output: item.outputURL,
-                    compareContents: compareContents
+                    compareContents: compareContents,
+                    progress: progress
                 )
             }
         } catch FileConverter.ConversionError.verificationFailed, FileConverter.ConversionError.contentMismatch {
@@ -253,10 +400,25 @@ public final class ConversionController: ObservableObject {
         }
     }
 
-    private func setStatus(of itemID: UUID, to status: ConversionStatus, errorMessage: String? = nil) {
+    private func setStatus(
+        of itemID: UUID,
+        to status: ConversionStatus,
+        errorMessage: String? = nil,
+        outputConflict: Bool = false
+    ) {
         guard let index = items.firstIndex(where: { $0.id == itemID }) else { return }
         items[index].status = status
         items[index].errorMessage = errorMessage
+        items[index].hasOutputConflict = outputConflict
+    }
+
+    private static func isOutputConflict(_ error: Error) -> Bool {
+        switch error {
+        case FileConverter.ConversionError.outputAlreadyExists, FileConverter.ConversionError.existingOutputDiffers:
+            return true
+        default:
+            return false
+        }
     }
 
     /// Two sources can map to one output path, e.g. DSC_0001.NEV from two camera bodies. Later
@@ -332,8 +494,23 @@ public final class ConversionController: ObservableObject {
     }
 
     private func availableCapacity(for url: URL) -> Int64? {
-        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        return values?.volumeAvailableCapacityForImportantUsage
+        let values = try? url.resourceValues(forKeys: [
+            .volumeAvailableCapacityForImportantUsageKey,
+            .volumeAvailableCapacityKey
+        ])
+        return Self.effectiveAvailableCapacity(
+            importantUsage: values?.volumeAvailableCapacityForImportantUsage,
+            available: values?.volumeAvailableCapacity.map(Int64.init)
+        )
+    }
+
+    /// The "important usage" figure includes purgeable space but reads 0 on some non-boot volumes
+    /// such as disk images, which would block every conversion to them.
+    nonisolated package static func effectiveAvailableCapacity(importantUsage: Int64?, available: Int64?) -> Int64? {
+        if let importantUsage, importantUsage > 0 {
+            return importantUsage
+        }
+        return available ?? importantUsage
     }
 
     private func errorMessage(for error: Error) -> String {
@@ -357,6 +534,8 @@ public final class ConversionController: ObservableObject {
             )
         case FileConverter.ConversionError.deleteOriginalFailed(let url, let underlying):
             return L10n.string(.errorDeleteOriginalFailed, url.lastPathComponent, underlying.localizedDescription)
+        case FileConverter.ConversionError.discardExistingFailed(let url, let underlying):
+            return L10n.string(.errorDiscardExistingFailed, url.lastPathComponent, underlying.localizedDescription)
         case FileConverter.ConversionError.copyFailed(let underlying):
             return L10n.string(.errorCopyFailed, underlying.localizedDescription)
         default:
@@ -371,16 +550,34 @@ public final class ConversionController: ObservableObject {
     }
 }
 
-public struct ConversionProgress: Sendable {
-    public let completed: Int
-    public let total: Int
-    public let currentFileName: String
-    public let processedBytes: Int64
+private enum SettingsKey {
+    static let outputDirectory = "outputDirectoryPath"
+    static let skipExisting = "skipExisting"
+    static let verifyAfterConversion = "verifyAfterConversion"
+}
 
-    public init(completed: Int, total: Int, currentFileName: String, processedBytes: Int64) {
-        self.completed = completed
-        self.total = total
-        self.currentFileName = currentFileName
-        self.processedBytes = processedBytes
+private struct CurrentTransfer {
+    let name: String
+    let size: Int64
+    let counter: TransferCounter
+}
+
+private struct BatchProgress {
+    let total: Int
+    let totalBytes: Int64
+    let verifies: Bool
+    var completed = 0
+    var finishedBytes: Int64 = 0
+    var finishedTransferredBytes: Int64 = 0
+    var throughput = ThroughputEstimator()
+    var current: CurrentTransfer?
+
+    mutating func finishCurrent() {
+        guard let current else { return }
+        let snapshot = current.counter.snapshot
+        completed += 1
+        finishedBytes += current.size
+        finishedTransferredBytes += snapshot.copiedBytes + snapshot.verifiedBytes
+        self.current = nil
     }
 }

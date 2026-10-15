@@ -1,16 +1,22 @@
+import os
 import XCTest
 @testable import NEV2R3DKit
 
 final class ConversionTests: XCTestCase {
     private var root: URL!
+    private var defaultsSuiteName: String!
+    private var defaults: UserDefaults!
 
     override func setUpWithError() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
+        defaultsSuiteName = "NEV2R3DTests.\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: defaultsSuiteName)
     }
 
     override func tearDownWithError() throws {
         try? FileManager.default.removeItem(at: root)
+        defaults.removePersistentDomain(forName: defaultsSuiteName)
     }
 
     // MARK: - FileScanner
@@ -36,7 +42,7 @@ final class ConversionTests: XCTestCase {
     // MARK: - Output naming
 
     @MainActor
-    func testDuplicateSourceNamesGetNumberedOutputNames() throws {
+    func testDuplicateSourceNamesGetNumberedOutputNames() async throws {
         let sources = [
             root.appendingPathComponent("A/DSC_0001.NEV"),
             root.appendingPathComponent("B/DSC_0001.NEV"),
@@ -47,7 +53,7 @@ final class ConversionTests: XCTestCase {
         }
         let controller = try makeController()
 
-        controller.addFiles(urls: sources)
+        await controller.addFiles(urls: sources)
 
         XCTAssertEqual(
             controller.items.map(\.outputURL.lastPathComponent),
@@ -57,12 +63,12 @@ final class ConversionTests: XCTestCase {
     }
 
     @MainActor
-    func testSameNamedFoldersFromTwoCardsDoNotCollide() throws {
+    func testSameNamedFoldersFromTwoCardsDoNotCollide() async throws {
         try write(randomData(count: 16), to: root.appendingPathComponent("CardA/DCIM/100NIKON/DSC_0001.NEV"))
         try write(randomData(count: 16), to: root.appendingPathComponent("CardB/DCIM/100NIKON/DSC_0001.NEV"))
         let controller = try makeController()
 
-        controller.addFiles(urls: [
+        await controller.addFiles(urls: [
             root.appendingPathComponent("CardA/DCIM"),
             root.appendingPathComponent("CardB/DCIM")
         ])
@@ -100,7 +106,7 @@ final class ConversionTests: XCTestCase {
         try write(firstData, to: first)
         try write(secondData, to: second)
         let controller = try makeController()
-        controller.addFiles(urls: [first, second])
+        await controller.addFiles(urls: [first, second])
 
         await controller.startConversion()
 
@@ -110,7 +116,7 @@ final class ConversionTests: XCTestCase {
 
         let third = root.appendingPathComponent("C/DSC_0001.NEV")
         try write(randomData(count: 16), to: third)
-        controller.addFiles(urls: [third])
+        await controller.addFiles(urls: [third])
 
         XCTAssertEqual(
             controller.items.map(\.outputURL.lastPathComponent),
@@ -131,7 +137,7 @@ final class ConversionTests: XCTestCase {
 
         let controller = try makeController()
         controller.verifyAfterConversion = false
-        controller.addFiles(urls: [source])
+        await controller.addFiles(urls: [source])
         await controller.startConversion()
 
         XCTAssertEqual(controller.items.first?.status, .failed)
@@ -323,7 +329,7 @@ final class ConversionTests: XCTestCase {
         try write(data, to: source)
         let controller = try makeController()
         controller.deleteOriginalAfterConversion = true
-        controller.addFiles(urls: [source])
+        await controller.addFiles(urls: [source])
 
         await controller.startConversion()
 
@@ -343,7 +349,7 @@ final class ConversionTests: XCTestCase {
         }
         let controller = try makeController()
         controller.deleteOriginalAfterConversion = true
-        controller.addFiles(urls: [root.appendingPathComponent("A")])
+        await controller.addFiles(urls: [root.appendingPathComponent("A")])
 
         let run = Task {
             await controller.startConversion()
@@ -367,6 +373,224 @@ final class ConversionTests: XCTestCase {
         XCTAssertEqual(leftovers, [])
     }
 
+    // MARK: - Progress
+
+    func testCopyReportsByteProgress() throws {
+        let source = root.appendingPathComponent("DSC_0001.NEV")
+        let size = 8 * 1024 * 1024
+        try write(randomData(count: size), to: source)
+        let reports = OSAllocatedUnfairLock(initialState: [Int64]())
+
+        try FileConverter.copyFile(
+            from: source,
+            to: outputDirectory.appendingPathComponent("copy.R3D"),
+            allowClone: false
+        ) { phase, bytes in
+            XCTAssertEqual(phase, .copying)
+            reports.withLock { $0.append(bytes) }
+        }
+
+        let copied = reports.withLock { $0 }
+        XCTAssertGreaterThan(copied.count, 1)
+        XCTAssertEqual(copied, copied.sorted())
+        XCTAssertEqual(copied.last, Int64(size))
+    }
+
+    func testVerificationReportsByteProgress() throws {
+        let source = root.appendingPathComponent("source.NEV")
+        let data = randomData(count: 9 * 1024 * 1024)
+        try write(data, to: source)
+        let output = root.appendingPathComponent("output.R3D")
+        try write(data, to: output)
+        let counter = TransferCounter()
+
+        try FileConverter.verifyCopiedFile(source: source, output: output) { phase, bytes in
+            counter.record(phase, bytes: bytes)
+        }
+
+        XCTAssertEqual(counter.snapshot.phase, .verifying)
+        XCTAssertEqual(counter.snapshot.verifiedBytes, Int64(data.count))
+    }
+
+    func testThroughputEstimatorUsesARecentWindow() {
+        var estimator = ThroughputEstimator(window: 5)
+        estimator.record(bytes: 0, at: 100)
+        estimator.record(bytes: 50, at: 100.5)
+        XCTAssertNil(estimator.bytesPerSecond)
+
+        estimator.record(bytes: 200, at: 102)
+        XCTAssertEqual(estimator.bytesPerSecond, 100)
+
+        estimator.record(bytes: 600, at: 104)
+        estimator.record(bytes: 1_200, at: 108)
+        XCTAssertEqual(estimator.bytesPerSecond, 150)
+    }
+
+    @MainActor
+    func testFinishedBatchReportsFullProgress() async throws {
+        for index in 1...3 {
+            try write(randomData(count: 256 * 1024), to: root.appendingPathComponent("A/DSC_000\(index).NEV"))
+        }
+        let controller = try makeController()
+        await controller.addFiles(urls: [root.appendingPathComponent("A")])
+
+        await controller.startConversion()
+
+        let progress = try XCTUnwrap(controller.progress)
+        XCTAssertEqual(progress.completed, 3)
+        XCTAssertEqual(progress.processedBytes, 3 * 256 * 1024)
+        XCTAssertEqual(progress.totalBytes, 3 * 256 * 1024)
+        XCTAssertEqual(progress.fractionCompleted, 1)
+    }
+
+    func testFreeSpaceFallsBackWhenImportantUsageReadsZero() {
+        XCTAssertEqual(ConversionController.effectiveAvailableCapacity(importantUsage: 500, available: 300), 500)
+        XCTAssertEqual(ConversionController.effectiveAvailableCapacity(importantUsage: 0, available: 300), 300)
+        XCTAssertEqual(ConversionController.effectiveAvailableCapacity(importantUsage: nil, available: 300), 300)
+        XCTAssertEqual(ConversionController.effectiveAvailableCapacity(importantUsage: 0, available: nil), 0)
+        XCTAssertNil(ConversionController.effectiveAvailableCapacity(importantUsage: nil, available: nil))
+    }
+
+    // MARK: - Background scanning
+
+    @MainActor
+    func testScanningRunsInTheBackgroundAndBlocksStarting() async throws {
+        try write(randomData(count: 16), to: root.appendingPathComponent("A/DSC_0001.NEV"))
+        let controller = try makeController()
+
+        let scan = Task {
+            await controller.addFiles(urls: [root.appendingPathComponent("A")])
+        }
+        await Task.yield()
+        XCTAssertTrue(controller.isScanning)
+        XCTAssertFalse(controller.canStart)
+
+        await scan.value
+        XCTAssertFalse(controller.isScanning)
+        XCTAssertEqual(controller.items.map(\.sourceURL.lastPathComponent), ["DSC_0001.NEV"])
+        XCTAssertEqual(controller.items.first?.fileSize, 16)
+        XCTAssertTrue(controller.canStart)
+    }
+
+    @MainActor
+    func testClearingDropsResultsOfAScanInProgress() async throws {
+        try write(randomData(count: 16), to: root.appendingPathComponent("A/DSC_0001.NEV"))
+        let controller = try makeController()
+
+        let scan = Task {
+            await controller.addFiles(urls: [root.appendingPathComponent("A")])
+        }
+        await Task.yield()
+        controller.clearAll()
+        await scan.value
+
+        XCTAssertEqual(controller.items.count, 0)
+    }
+
+    // MARK: - Settings
+
+    @MainActor
+    func testSettingsAreRememberedExceptDeletingOriginals() throws {
+        let first = try makeController()
+        first.skipExisting = false
+        first.verifyAfterConversion = false
+
+        let second = ConversionController(defaults: defaults)
+        XCTAssertEqual(second.outputDirectory?.path, outputDirectory.path)
+        XCTAssertFalse(second.skipExisting)
+        XCTAssertFalse(second.verifyAfterConversion)
+
+        second.deleteOriginalAfterConversion = true
+        let third = ConversionController(defaults: defaults)
+        XCTAssertFalse(third.deleteOriginalAfterConversion)
+        XCTAssertTrue(third.verifyAfterConversion)
+    }
+
+    @MainActor
+    func testMissingRememberedOutputIsKeptForLater() {
+        let unmounted = "/Volumes/NEV2R3D-Missing-\(UUID().uuidString)/Output"
+        defaults.set(unmounted, forKey: "outputDirectoryPath")
+
+        let controller = ConversionController(defaults: defaults)
+
+        XCTAssertNil(controller.outputDirectory)
+        XCTAssertEqual(defaults.string(forKey: "outputDirectoryPath"), unmounted)
+    }
+
+    // MARK: - Overwriting conflicts
+
+    func testOverwriteDiscardsTheOldOutputOnlyAfterAVerifiedCopy() throws {
+        let source = root.appendingPathComponent("DSC_0001.NEV")
+        let data = randomData(count: 4096)
+        try write(data, to: source)
+        let output = outputDirectory.appendingPathComponent("DSC_0001.R3D")
+        let oldData = randomData(count: 1000)
+        try write(oldData, to: output)
+        let discarded = OSAllocatedUnfairLock(initialState: [URL]())
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: source.path)
+        XCTAssertThrowsError(try FileConverter.convert(
+            source: source,
+            outputURL: output,
+            outputRootDirectory: outputDirectory,
+            overwrite: true,
+            discardExisting: { url in discarded.withLock { $0.append(url) } }
+        ))
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: source.path)
+        XCTAssertEqual(discarded.withLock { $0 }, [])
+        XCTAssertEqual(try Data(contentsOf: output), oldData)
+
+        let trash = root.appendingPathComponent("Trash")
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+        _ = try FileConverter.convert(
+            source: source,
+            outputURL: output,
+            outputRootDirectory: outputDirectory,
+            overwrite: true,
+            discardExisting: { url in
+                try FileManager.default.moveItem(at: url, to: trash.appendingPathComponent(url.lastPathComponent))
+            }
+        )
+
+        XCTAssertEqual(try Data(contentsOf: output), data)
+        XCTAssertEqual(try Data(contentsOf: trash.appendingPathComponent("DSC_0001.R3D")), oldData)
+    }
+
+    @MainActor
+    func testConflictingItemCanBeOverwrittenFromTheList() async throws {
+        let source = root.appendingPathComponent("A/DSC_0001.NEV")
+        let data = randomData(count: 4096)
+        try write(data, to: source)
+        let output = outputDirectory.appendingPathComponent("DSC_0001.R3D")
+        let oldData = randomData(count: 1000)
+        try write(oldData, to: output)
+        let trash = root.appendingPathComponent("Trash")
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+
+        let controller = try makeController()
+        controller.discardExistingOutput = { url in
+            try FileManager.default.moveItem(at: url, to: trash.appendingPathComponent(url.lastPathComponent))
+        }
+        await controller.addFiles(urls: [source])
+        let pending = try XCTUnwrap(controller.items.first)
+
+        await controller.overwriteExistingOutput(of: pending)
+        XCTAssertEqual(controller.items.first?.status, .pending)
+        XCTAssertEqual(try Data(contentsOf: output), oldData)
+
+        await controller.startConversion()
+        let conflicting = try XCTUnwrap(controller.items.first)
+        XCTAssertEqual(conflicting.status, .failed)
+        XCTAssertTrue(conflicting.hasOutputConflict)
+
+        await controller.overwriteExistingOutput(of: conflicting)
+
+        XCTAssertEqual(controller.items.first?.status, .verified)
+        XCTAssertFalse(controller.items.first?.hasOutputConflict ?? true)
+        XCTAssertEqual(try Data(contentsOf: output), data)
+        XCTAssertEqual(try Data(contentsOf: trash.appendingPathComponent("DSC_0001.R3D")), oldData)
+    }
+
     // MARK: - Helpers
 
     private var outputDirectory: URL {
@@ -375,7 +599,7 @@ final class ConversionTests: XCTestCase {
 
     @MainActor
     private func makeController() throws -> ConversionController {
-        let controller = ConversionController()
+        let controller = ConversionController(defaults: defaults)
         controller.updateOutputDirectory(outputDirectory)
         return controller
     }

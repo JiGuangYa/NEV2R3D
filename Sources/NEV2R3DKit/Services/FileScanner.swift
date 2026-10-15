@@ -3,10 +3,12 @@ import Foundation
 public struct ScannedFile: Sendable {
     public let url: URL
     public let sourceRootURL: URL?
+    public let fileSize: Int64?
 
-    public init(url: URL, sourceRootURL: URL?) {
+    public init(url: URL, sourceRootURL: URL?, fileSize: Int64? = nil) {
         self.url = url
         self.sourceRootURL = sourceRootURL
+        self.fileSize = fileSize
     }
 }
 
@@ -29,7 +31,7 @@ public enum FileScanner {
                 let sourceRootURL = standardizedURL.deletingLastPathComponent()
                 guard let enumerator = fm.enumerator(
                     at: standardizedURL,
-                    includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
+                    includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .fileSizeKey],
                     options: [.skipsHiddenFiles]
                 ) else { continue }
 
@@ -51,7 +53,8 @@ public enum FileScanner {
     private static func append(_ url: URL, sourceRootURL: URL?, to results: inout [ScannedFile], seenPaths: inout Set<String>) {
         let standardizedURL = url.standardizedFileURL
         guard seenPaths.insert(standardizedURL.path).inserted else { return }
-        results.append(ScannedFile(url: standardizedURL, sourceRootURL: sourceRootURL))
+        let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
+        results.append(ScannedFile(url: standardizedURL, sourceRootURL: sourceRootURL, fileSize: fileSize))
     }
 
     private static func isAcceptedFile(_ url: URL) -> Bool {

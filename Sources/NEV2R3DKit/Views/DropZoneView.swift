@@ -56,7 +56,7 @@ public struct DropZoneView: View {
         panel.allowedContentTypes = acceptedContentTypes
 
         if panel.runModal() == .OK {
-            controller.addFiles(urls: panel.urls)
+            addFiles(panel.urls)
         }
     }
 
@@ -67,7 +67,13 @@ public struct DropZoneView: View {
         panel.allowsMultipleSelection = true
 
         if panel.runModal() == .OK {
-            controller.addFiles(urls: panel.urls)
+            addFiles(panel.urls)
+        }
+    }
+
+    private func addFiles(_ urls: [URL]) {
+        Task {
+            await controller.addFiles(urls: urls)
         }
     }
 
@@ -79,7 +85,7 @@ public struct DropZoneView: View {
                     urls.append(fileURL)
                 }
             }
-            controller.addFiles(urls: urls)
+            await controller.addFiles(urls: urls)
         }
         return true
     }

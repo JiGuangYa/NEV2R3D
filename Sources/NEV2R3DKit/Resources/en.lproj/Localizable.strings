@@ -13,6 +13,9 @@
 "fileList.clear" = "Clear";
 "fileList.remove" = "Remove";
 "fileList.outputName" = "as %@";
+"fileList.scanning" = "Scanning…";
+"fileList.overwrite" = "Overwrite";
+"fileList.overwriteHelp" = "Move the existing output to the Trash and convert this file again";
 
 "status.pending" = "Pending";
 "status.converting" = "Converting...";
@@ -37,7 +40,16 @@
 "confirmDelete.message" = "%d files will be processed. Each original is permanently deleted once its copy passes verification. This cannot be undone.";
 "confirmDelete.action" = "Convert and Delete Originals";
 
+"quit.title" = "Quit while converting?";
+"quit.message" = "The file being copied will be stopped and its partial copy removed. Finished files are kept, and the rest can be converted next time.";
+"quit.confirm" = "Quit";
+"quit.continue" = "Keep Converting";
+
 "progress.format" = "%d/%d";
+"progress.copying" = "Copying %d%%";
+"progress.verifying" = "Verifying %d%%";
+"progress.speed" = "%@/s";
+"progress.remaining" = "About %@ left";
 "storage.info" = "Needed: %@ · Free: %@ · After copy: %@";
 "storage.unavailable" = "Needed: %@ · Free space unavailable";
 "storage.insufficient" = "Not enough free space";
@@ -51,6 +63,7 @@
 "error.verificationFailed" = "Verification failed for %@: expected %@, got %@";
 "error.contentMismatch" = "%@ failed verification: contents differ from the source";
 "error.deleteOriginalFailed" = "Failed to delete original file %@: %@";
+"error.discardExistingFailed" = "Couldn't move the existing %@ to the Trash: %@";
 "error.copyFailed" = "Copy failed: %@";
 
 "notification.title" = "Conversion Complete";

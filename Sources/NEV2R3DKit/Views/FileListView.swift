@@ -3,6 +3,7 @@ import SwiftUI
 @MainActor
 public struct FileListView: View {
     @ObservedObject private var controller: ConversionController
+    private let onOverwrite: ((ConversionItem) -> Void)?
 
     package static let sizeFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
@@ -10,8 +11,9 @@ public struct FileListView: View {
         return formatter
     }()
 
-    public init(controller: ConversionController) {
+    public init(controller: ConversionController, onOverwrite: ((ConversionItem) -> Void)? = nil) {
         _controller = ObservedObject(wrappedValue: controller)
+        self.onOverwrite = onOverwrite
     }
 
     public var body: some View {
@@ -20,6 +22,14 @@ public struct FileListView: View {
                 Text(verbatim: L10n.string(.fileListCount, controller.items.count))
                     .font(.body.weight(.medium))
                     .foregroundStyle(.primary)
+
+                if controller.isScanning {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(verbatim: L10n.string(.fileListScanning))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
 
                 Spacer()
 
@@ -48,8 +58,15 @@ public struct FileListView: View {
 
                 List {
                     ForEach(controller.items) { item in
-                        FileRow(item: item, folderLabel: folderLabels[item.id])
+                        let overwrite = overwriteAction(for: item)
+
+                        FileRow(item: item, folderLabel: folderLabels[item.id], overwrite: overwrite)
                             .contextMenu {
+                                if let overwrite {
+                                    Button(action: overwrite) {
+                                        Text(verbatim: L10n.string(.fileListOverwriteHelp))
+                                    }
+                                }
                                 if item.status == .pending && !controller.isConverting {
                                     Button(role: .destructive) {
                                         controller.remove(item: item)
@@ -64,10 +81,15 @@ public struct FileListView: View {
                     }
                 }
                 .listStyle(.inset(alternatesRowBackgrounds: true))
-                .frame(minHeight: 140, maxHeight: .infinity)
+                .frame(minHeight: 100, maxHeight: .infinity)
             }
         }
         .frame(maxHeight: .infinity)
+    }
+
+    private func overwriteAction(for item: ConversionItem) -> (() -> Void)? {
+        guard let onOverwrite, item.hasOutputConflict, !controller.isConverting else { return nil }
+        return { onOverwrite(item) }
     }
 }
 
@@ -75,6 +97,7 @@ public struct FileListView: View {
 private struct FileRow: View {
     let item: ConversionItem
     let folderLabel: String?
+    let overwrite: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 8) {
@@ -115,6 +138,13 @@ private struct FileRow: View {
             }
 
             Spacer()
+
+            if let overwrite {
+                Button(L10n.string(.fileListOverwrite), action: overwrite)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help(L10n.string(.fileListOverwriteHelp))
+            }
 
             Text(FileListView.sizeFormatter.string(fromByteCount: item.fileSize))
                 .font(.caption.monospacedDigit())

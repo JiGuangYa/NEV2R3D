@@ -8,8 +8,9 @@ public struct ConversionItem: Identifiable, Sendable {
     public var status: ConversionStatus
     public var fileSize: Int64
     public var errorMessage: String?
+    package var hasOutputConflict = false
 
-    public init(sourceURL: URL, outputDirectory: URL, sourceRootURL: URL? = nil) {
+    public init(sourceURL: URL, outputDirectory: URL, sourceRootURL: URL? = nil, fileSize: Int64? = nil) {
         self.id = UUID()
         self.sourceURL = sourceURL.standardizedFileURL
         self.sourceRootURL = sourceRootURL?.standardizedFileURL
@@ -19,7 +20,9 @@ public struct ConversionItem: Identifiable, Sendable {
             sourceRootURL: self.sourceRootURL
         )
         self.status = .pending
-        self.fileSize = (try? FileManager.default.attributesOfItem(atPath: sourceURL.path)[.size] as? Int64) ?? 0
+        self.fileSize = fileSize
+            ?? (try? FileManager.default.attributesOfItem(atPath: sourceURL.path)[.size] as? Int64)
+            ?? 0
         self.errorMessage = nil
     }
 

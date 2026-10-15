@@ -13,6 +13,9 @@
 "fileList.clear" = "清空";
 "fileList.remove" = "移除";
 "fileList.outputName" = "输出为 %@";
+"fileList.scanning" = "正在扫描…";
+"fileList.overwrite" = "覆盖";
+"fileList.overwriteHelp" = "把已有的输出文件移到废纸篓，并重新转换这个文件";
 
 "status.pending" = "等待中";
 "status.converting" = "转换中...";
@@ -37,7 +40,16 @@
 "confirmDelete.message" = "将处理 %d 个文件。每个文件的副本校验通过后，原文件会被永久删除，无法恢复。";
 "confirmDelete.action" = "转换并删除原文件";
 
+"quit.title" = "正在转换，确定退出吗？";
+"quit.message" = "正在复制的文件会被中止并清理，已完成的文件不受影响，剩下的文件下次可以继续转换。";
+"quit.confirm" = "退出";
+"quit.continue" = "继续转换";
+
 "progress.format" = "%d/%d";
+"progress.copying" = "复制中 %d%%";
+"progress.verifying" = "校验中 %d%%";
+"progress.speed" = "%@/秒";
+"progress.remaining" = "剩余约 %@";
 "storage.info" = "需要：%@ · 可用：%@ · 复制后：%@";
 "storage.unavailable" = "需要：%@ · 无法读取可用空间";
 "storage.insufficient" = "可用空间不足";
@@ -51,6 +63,7 @@
 "error.verificationFailed" = "%@ 校验失败：应为 %@，实际 %@";
 "error.contentMismatch" = "%@ 校验失败：内容与源文件不一致";
 "error.deleteOriginalFailed" = "删除原文件 %@ 失败：%@";
+"error.discardExistingFailed" = "无法把已有的 %@ 移到废纸篓：%@";
 "error.copyFailed" = "复制失败：%@";
 
 "notification.title" = "转换完成";

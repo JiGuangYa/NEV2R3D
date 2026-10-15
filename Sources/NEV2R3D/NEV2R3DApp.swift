@@ -10,6 +10,9 @@ struct NEV2R3DApp: App {
     var body: some Scene {
         WindowGroup(L10n.string(.appTitle)) {
             MainView(controller: controller)
+                .onAppear {
+                    appDelegate.controller = controller
+                }
         }
         .windowResizability(.contentSize)
         .defaultSize(width: WindowMetrics.defaultWidth, height: WindowMetrics.defaultHeight)
@@ -20,7 +23,21 @@ struct NEV2R3DApp: App {
 }
 
 final class NEV2R3DAppDelegate: NSObject, NSApplicationDelegate {
+    weak var controller: ConversionController?
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
+    }
+
+    // Cancelling first lets the running copy remove its partial file before the app exits.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let controller, controller.isConverting else { return .terminateNow }
+        guard QuitConfirmation.confirmQuittingDuringConversion() else { return .terminateCancel }
+
+        Task {
+            await controller.cancelConversionAndWait()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 }
