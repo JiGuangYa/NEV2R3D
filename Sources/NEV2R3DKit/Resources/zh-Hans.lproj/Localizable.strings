@@ -31,10 +31,12 @@
 "status.pending" = "等待中";
 "status.converting" = "转换中...";
 "status.completed" = "→ R3D";
+"status.done" = "已完成";
 "status.verified" = "已验证";
 "status.skipped" = "已存在";
 "status.alreadyVerified" = "已存在且已验证";
 "status.failed" = "写入失败";
+"status.error" = "失败";
 
 "output.label" = "输出到:";
 "output.placeholder" = "请选择输出目录";

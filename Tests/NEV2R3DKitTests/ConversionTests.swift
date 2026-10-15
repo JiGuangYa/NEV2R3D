@@ -467,6 +467,20 @@ final class ConversionTests: XCTestCase {
         XCTAssertNil(ConversionController.effectiveAvailableCapacity(importantUsage: nil, available: nil))
     }
 
+    func testCapacityFractionsStayWithinTheVolume() throws {
+        let fits = StoragePreflight(requiredBytes: 100, availableBytes: 400, totalBytes: 1_000)
+        XCTAssertEqual(try XCTUnwrap(fits.usedFraction), 0.6, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(fits.requiredFraction), 0.1, accuracy: 0.0001)
+
+        let tooLarge = StoragePreflight(requiredBytes: 900, availableBytes: 400, totalBytes: 1_000)
+        XCTAssertFalse(tooLarge.hasEnoughSpace)
+        XCTAssertEqual(try XCTUnwrap(tooLarge.requiredFraction), 0.4, accuracy: 0.0001)
+
+        let unknownTotal = StoragePreflight(requiredBytes: 100, availableBytes: 400)
+        XCTAssertNil(unknownTotal.usedFraction)
+        XCTAssertNil(unknownTotal.requiredFraction)
+    }
+
     // MARK: - Background scanning
 
     @MainActor

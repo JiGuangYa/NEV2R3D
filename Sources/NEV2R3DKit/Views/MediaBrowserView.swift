@@ -308,11 +308,9 @@ private struct MediaVideoRow: View {
     var body: some View {
         HStack(spacing: 8) {
             disclosureButton
-                .frame(width: 18)
+                .frame(width: 12)
 
-            Image(systemName: "film")
-                .foregroundStyle(.secondary)
-                .frame(width: 18)
+            ClipThumbnail(url: thumbnailURL)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(video.url.lastPathComponent)
@@ -336,7 +334,7 @@ private struct MediaVideoRow: View {
                         Image(systemName: "rectangle.on.rectangle")
                             .font(.caption2)
 
-                        Text("\(L10n.string(.mediaProxyLabel)): \(proxyVideo.url.lastPathComponent)")
+                        Text(verbatim: "\(L10n.string(.mediaProxyLabel)): \(proxyVideo.url.lastPathComponent)")
                             .lineLimit(1)
                             .truncationMode(.middle)
 
@@ -348,7 +346,15 @@ private struct MediaVideoRow: View {
                 }
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 3)
+    }
+
+    // NEV itself can't be decoded here, so its proxy stands in.
+    private var thumbnailURL: URL? {
+        if let proxyVideo {
+            return proxyVideo.url
+        }
+        return ["mov", "mp4", "m4v"].contains(video.url.pathExtension.lowercased()) ? video.url : nil
     }
 
     @ViewBuilder
@@ -366,6 +372,47 @@ private struct MediaVideoRow: View {
             .buttonStyle(.plain)
             .help(L10n.string(.mediaProxyLabel))
         }
+    }
+}
+
+@MainActor
+private struct ClipThumbnail: View {
+    let url: URL?
+    @State private var thumbnail: VideoThumbnail?
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .fill(Color.secondary.opacity(0.18))
+            .overlay {
+                if let image = thumbnail?.image {
+                    Image(decorative: image, scale: 1)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                } else {
+                    Image(systemName: "film")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if let duration = thumbnail?.duration {
+                    Text(Duration.seconds(duration).formatted(.time(pattern: .minuteSecond)))
+                        .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(.black.opacity(0.55), in: Capsule())
+                        .padding(3)
+                }
+            }
+            .frame(width: 64, height: 36)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .task(id: url) {
+                thumbnail = nil
+                if let url {
+                    thumbnail = await VideoThumbnailProvider.shared.thumbnail(for: url)
+                }
+            }
+            .accessibilityHidden(true)
     }
 }
 

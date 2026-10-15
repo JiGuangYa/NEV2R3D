@@ -75,10 +75,12 @@ package enum LocalizationKey: String, CaseIterable {
     case statusPending = "status.pending"
     case statusConverting = "status.converting"
     case statusCompleted = "status.completed"
+    case statusDone = "status.done"
     case statusVerified = "status.verified"
     case statusSkipped = "status.skipped"
     case statusAlreadyVerified = "status.alreadyVerified"
     case statusFailed = "status.failed"
+    case statusError = "status.error"
 
     case outputLabel = "output.label"
     case outputPlaceholder = "output.placeholder"

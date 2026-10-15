@@ -31,10 +31,12 @@
 "status.pending" = "Pending";
 "status.converting" = "Converting...";
 "status.completed" = "→ R3D";
+"status.done" = "Done";
 "status.verified" = "Verified";
 "status.skipped" = "Already exists";
 "status.alreadyVerified" = "Already verified";
 "status.failed" = "Failed";
+"status.error" = "Failed";
 
 "output.label" = "Output:";
 "output.placeholder" = "Select output directory";

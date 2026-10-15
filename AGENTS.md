@@ -63,7 +63,8 @@ NEV2R3D/
 │       │   ├── FileScanner.swift
 │       │   ├── LUTVideoComposition.swift
 │       │   ├── VideoPreviewResolver.swift
-│       │   └── VideoScanner.swift
+│       │   ├── VideoScanner.swift
+│       │   └── VideoThumbnailProvider.swift
 │       ├── Views/
 │       │   ├── MainView.swift           # window toolbar, 转换 / 媒体 picker
 │       │   ├── ConversionView.swift     # convert page, floating glass bar, options popover
@@ -79,7 +80,8 @@ NEV2R3D/
 └── Tests/
     └── NEV2R3DKitTests/
         ├── ConversionTests.swift
-        └── LUTTests.swift
+        ├── LUTTests.swift
+        └── ThumbnailTests.swift
 ```
 
 ## Data Models
@@ -236,13 +238,14 @@ The UI follows Liquid Glass (macOS 26+). Glass belongs to the control layer that
 │        5 个文件 · 253.8 MB                                        │
 ├──────────────────────────────────────────────────────────────────┤
 │ 文件名          来源                 输出          状态       大小 │
-│ ○ DSC_0001.NEV  CardA/DCIM/100NIKON  DSC_0001.R3D  等待中    48 MB │
-│ ✓ DSC_0002.NEV  100NIKON             DSC_0002.R3D  已验证    54 MB │
-│ ✕ DSC_0003.NEV  100NIKON             DSC_0003.R3D  已存在… [覆盖]  │
+│ ▤ DSC_0001.NEV  CardA/DCIM/100NIKON  DSC_0001.R3D  (等待中)  48 MB │
+│ ▤ DSC_0002.NEV  100NIKON             DSC_0002.R3D  (已验证)  54 MB │
+│ ▤ DSC_0003.NEV  100NIKON             DSC_0003.R3D  (失败) … [覆盖] │
 │                     (the table scrolls under the bar)            │
 │ ╭──────────────────────────────╮                (⚙) (开始转换) │
-│ │ 💾 ~/Movies/R3D_Output        │                                │
+│ │ 💾 R3D_Output                 │                                │
 │ │    需要 9.7 GB · 可用 379 GB  │                                │
+│ │    ▓▓▓▓▓▓▓▓░░░░░░░░░░         │                                │
 │ ╰──────────────────────────────╯                                │
 └──────────────────────────────────────────────────────────────────┘
 ```
@@ -258,8 +261,9 @@ While converting, the destination capsule morphs into the progress readout and �
 
 #### File Table (`FileListView`)
 
-- SwiftUI `Table`, full width. Columns: 文件名 (status icon + name, sortable), 来源 (shortest folder path that tells same-named files apart), 输出 (primary color when renamed), 状态 (status or error text, full message in the tooltip; an inline `.glass` 覆盖 button for output conflicts), 大小 (sortable, trailing)
-- Status icons: pending `circle` (tertiary), converting `ProgressView` (mini), completed `checkmark.circle.fill` and verified `checkmark.seal.fill` (green), skipped `minus.circle.fill` (orange), failed `xmark.circle.fill` (red)
+- SwiftUI `Table`, full width. Columns: 文件名 (film icon + name, sortable), 来源 (shortest folder path that tells same-named files apart), 输出 (primary color when renamed), 状态, 大小 (sortable, trailing)
+- 状态 shows a tinted capsule badge: 等待中 (secondary), 已完成 / 已验证 (green), 已存在 (orange), 失败 (red, followed by the error text; full message in the tooltip). An inline `.glass` 覆盖 button follows output conflicts.
+- The row being converted shows its own small progress bar and "复制中 51%" / "校验中 40%" instead of a badge
 - Multiple selection. Delete removes selected pending rows. Context menu: 覆盖 (conflicts), 在 Finder 中显示, 移除 (pending). Double-click reveals in Finder.
 
 #### Empty State
@@ -270,13 +274,14 @@ While converting, the destination capsule morphs into the progress readout and �
 #### Bottom Bar (`ConversionBar`)
 
 - A `GlassEffectContainer` in a bottom `safeAreaInset`; its elements morph with `glassEffectID`
-- Destination: `.glass` capsule button with a drive icon, the path abbreviated with `~`, and "需要 … · 可用 …" (red when there isn't enough space). The tooltip shows the full path; clicking chooses the directory.
+- Destination: `.glass` capsule button with the folder's Finder icon (a drive's own icon on external volumes), the folder name, "需要 … · 可用 …" (red when there isn't enough space) and a capacity bar: space already used in grey, this batch in the accent color (red when it doesn't fit). The tooltip shows the full path; clicking chooses the directory.
 - Options: circular `.glass` button opening a popover with switches for 跳过已存在的文件, 校验转换结果 (locked on while deleting originals) and 转换后删除原文件 (red, with a warning), plus the manifest location or error. A red dot marks a manifest error.
 - Action: 开始转换 as `.glassProminent` (⌘↩); while converting, 取消 as `.glass` (Esc)
 
 ### Media Page
 
 - `NavigationSplitView` with a floating glass sidebar listing clips (section header "folder · N 个视频"; proxies fold under their NEV behind a disclosure chevron)
+- Each clip row has a 64 × 36 thumbnail with its duration (`VideoThumbnailProvider`, cached per file); a NEV uses its proxy's frame, and clips AVFoundation can't read show a film symbol
 - Detail: `AVPlayerView` on black with `backgroundExtensionEffect()`, so the video continues, blurred, under the sidebar
 - Over the player's top trailing corner: a previous / position / next capsule (`.glassEffect(.regular.interactive())`) and a glass status badge (preview source, LUT notices or errors). AVKit keeps the top leading corner for its own controls.
 - Empty states use `ContentUnavailableView`; space, ↑ and ↓ work as shortcuts

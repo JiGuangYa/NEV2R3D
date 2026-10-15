@@ -482,18 +482,18 @@ public final class ConversionController: ObservableObject {
                 return total + item.fileSize
             }
 
-        let availableBytes = availableCapacity(for: outputDirectory)
-        storagePreflight = StoragePreflight(requiredBytes: requiredBytes, availableBytes: availableBytes)
-    }
-
-    private func availableCapacity(for url: URL) -> Int64? {
-        let values = try? url.resourceValues(forKeys: [
+        let values = try? outputDirectory.resourceValues(forKeys: [
             .volumeAvailableCapacityForImportantUsageKey,
-            .volumeAvailableCapacityKey
+            .volumeAvailableCapacityKey,
+            .volumeTotalCapacityKey
         ])
-        return Self.effectiveAvailableCapacity(
-            importantUsage: values?.volumeAvailableCapacityForImportantUsage,
-            available: values?.volumeAvailableCapacity.map(Int64.init)
+        storagePreflight = StoragePreflight(
+            requiredBytes: requiredBytes,
+            availableBytes: Self.effectiveAvailableCapacity(
+                importantUsage: values?.volumeAvailableCapacityForImportantUsage,
+                available: values?.volumeAvailableCapacity.map(Int64.init)
+            ),
+            totalBytes: values?.volumeTotalCapacity.map(Int64.init)
         )
     }
 

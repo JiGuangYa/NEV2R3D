@@ -203,14 +203,12 @@ private struct ConversionBar: View {
             }
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: controller.outputDirectory == nil ? "folder.badge.questionmark" : "externaldrive.fill")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 24)
+                destinationIcon
+                    .frame(width: 30, height: 30)
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: destinationTitle)
-                        .font(.callout.weight(.medium))
+                        .font(.callout.weight(.semibold))
                         .lineLimit(1)
                         .truncationMode(.middle)
 
@@ -220,15 +218,34 @@ private struct ConversionBar: View {
                             .foregroundStyle(controller.storagePreflight?.hasEnoughSpace == false ? Color.red : Color.secondary)
                             .lineLimit(1)
                     }
+
+                    if let preflight = controller.storagePreflight, preflight.usedFraction != nil {
+                        CapacityBar(preflight: preflight)
+                            .frame(width: 180, height: 4)
+                    }
                 }
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 4)
             .padding(.vertical, 2)
-            .frame(maxWidth: 440, alignment: .leading)
+            .frame(maxWidth: 380, alignment: .leading)
         }
         .buttonStyle(.glass)
         .controlSize(.large)
         .help(controller.outputDirectory?.path(percentEncoded: false) ?? L10n.string(.outputSelect))
+        .accessibilityLabel(Text(verbatim: "\(L10n.string(.outputLabel)) \(destinationTitle)"))
+    }
+
+    @ViewBuilder
+    private var destinationIcon: some View {
+        if let path = controller.outputDirectory?.path(percentEncoded: false) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: path))
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+        } else {
+            Image(systemName: "folder.badge.questionmark")
+                .font(.title2)
+                .foregroundStyle(.secondary)
+        }
     }
 
     private var optionsButton: some View {
@@ -305,10 +322,10 @@ private struct ConversionBar: View {
     }
 
     private var destinationTitle: String {
-        guard let path = controller.outputDirectory?.path(percentEncoded: false) else {
+        guard let url = controller.outputDirectory else {
             return L10n.string(.outputPlaceholder)
         }
-        return (path as NSString).abbreviatingWithTildeInPath
+        return FileManager.default.displayName(atPath: url.path(percentEncoded: false))
     }
 
     private var storageText: String? {
@@ -452,5 +469,36 @@ private struct ConversionOptionsPanel: View {
             Toggle(title, isOn: isOn)
                 .labelsHidden()
         }
+    }
+}
+
+/// The destination volume at a glance: space already used, then what this batch will take.
+@MainActor
+private struct CapacityBar: View {
+    let preflight: StoragePreflight
+
+    var body: some View {
+        GeometryReader { proxy in
+            HStack(spacing: 0) {
+                Rectangle()
+                    .fill(Color.secondary.opacity(0.55))
+                    .frame(width: proxy.size.width * (preflight.usedFraction ?? 0))
+                Rectangle()
+                    .fill(preflight.hasEnoughSpace ? Color.accentColor : Color.red)
+                    .frame(width: requiredWidth(in: proxy.size.width))
+                Spacer(minLength: 0)
+            }
+            .background(Color.secondary.opacity(0.18))
+            .clipShape(Capsule())
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func requiredWidth(in width: CGFloat) -> CGFloat {
+        guard preflight.requiredBytes > 0 else { return 0 }
+        let fraction = preflight.hasEnoughSpace
+            ? (preflight.requiredFraction ?? 0)
+            : 1 - (preflight.usedFraction ?? 0)
+        return max(width * fraction, 3)
     }
 }

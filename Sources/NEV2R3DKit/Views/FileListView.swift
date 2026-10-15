@@ -30,7 +30,8 @@ public struct FileListView: View {
         Table(rows, selection: $selection, sortOrder: $sortOrder) {
             TableColumn(L10n.string(.tableName), value: \.fileName, comparator: .localizedStandard) { item in
                 HStack(spacing: 8) {
-                    StatusIcon(status: item.status)
+                    Image(systemName: "film")
+                        .foregroundStyle(.secondary)
                         .frame(width: 16)
                     Text(item.fileName)
                         .lineLimit(1)
@@ -62,7 +63,11 @@ public struct FileListView: View {
             .width(min: 90, ideal: 150)
 
             TableColumn(L10n.string(.tableStatus)) { item in
-                StatusCell(item: item, overwrite: overwriteAction(for: item))
+                StatusCell(
+                    item: item,
+                    progress: item.status == .converting ? controller.progress : nil,
+                    overwrite: overwriteAction(for: item)
+                )
             }
             .width(min: 110, ideal: 220)
 
@@ -131,45 +136,39 @@ public struct FileListView: View {
 }
 
 @MainActor
-private struct StatusIcon: View {
-    let status: ConversionStatus
-
-    var body: some View {
-        switch status {
-        case .pending:
-            Image(systemName: "circle")
-                .foregroundStyle(.tertiary)
-        case .converting:
-            ProgressView()
-                .controlSize(.mini)
-        case .completed:
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-        case .verified:
-            Image(systemName: "checkmark.seal.fill")
-                .foregroundStyle(.green)
-        case .skipped:
-            Image(systemName: "minus.circle.fill")
-                .foregroundStyle(.orange)
-        case .failed:
-            Image(systemName: "xmark.circle.fill")
-                .foregroundStyle(.red)
-        }
-    }
-}
-
-@MainActor
 private struct StatusCell: View {
     let item: ConversionItem
+    let progress: ConversionProgress?
     let overwrite: (() -> Void)?
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text(statusText)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .foregroundStyle(statusColor)
-                .help(item.errorMessage ?? statusText)
+        HStack(spacing: 8) {
+            if item.status == .converting {
+                // A fresh bar per phase, so moving on to verification restarts it instead of
+                // animating backwards from the finished copy.
+                PhaseProgressBar(
+                    fraction: progress?.currentPhaseFraction ?? 0,
+                    color: progress?.currentPhase == .verifying ? .green : .accentColor
+                )
+                .frame(width: 72, height: 5)
+                .id(progress?.currentPhase)
+                Text(verbatim: phaseText)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            } else {
+                StatusBadge(title: badgeTitle, color: statusColor)
+                    .help(item.errorMessage ?? badgeTitle)
+
+                if item.status == .failed, let message = item.errorMessage {
+                    Text(verbatim: message)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(message)
+                }
+            }
 
             if let overwrite {
                 Spacer(minLength: 4)
@@ -181,14 +180,24 @@ private struct StatusCell: View {
         }
     }
 
-    private var statusText: String {
+    private var phaseText: String {
+        let percent = Int(((progress?.currentPhaseFraction ?? 0) * 100).rounded(.down))
+        switch progress?.currentPhase {
+        case .verifying:
+            return L10n.string(.progressVerifying, percent)
+        case .copying, nil:
+            return L10n.string(.progressCopying, percent)
+        }
+    }
+
+    private var badgeTitle: String {
         switch item.status {
         case .pending: return L10n.string(.statusPending)
         case .converting: return L10n.string(.statusConverting)
-        case .completed: return L10n.string(.statusCompleted)
+        case .completed: return L10n.string(.statusDone)
         case .verified: return L10n.string(.statusVerified)
-        case .skipped: return item.errorMessage ?? L10n.string(.statusSkipped)
-        case .failed: return item.errorMessage ?? L10n.string(.statusFailed)
+        case .skipped: return L10n.string(.statusSkipped)
+        case .failed: return L10n.string(.statusError)
         }
     }
 
@@ -200,5 +209,40 @@ private struct StatusCell: View {
         case .skipped: return .orange
         case .failed: return .red
         }
+    }
+}
+
+@MainActor
+private struct PhaseProgressBar: View {
+    let fraction: Double
+    let color: Color
+
+    var body: some View {
+        GeometryReader { proxy in
+            Capsule()
+                .fill(color)
+                .frame(width: max(proxy.size.width * min(max(fraction, 0), 1), proxy.size.height))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.secondary.opacity(0.2), in: Capsule())
+        }
+        // Matches the controller's refresh interval, so the bar moves smoothly without lagging.
+        .animation(.linear(duration: 0.25), value: fraction)
+        .accessibilityHidden(true)
+    }
+}
+
+@MainActor
+private struct StatusBadge: View {
+    let title: String
+    let color: Color
+
+    var body: some View {
+        Text(verbatim: title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.14), in: Capsule())
     }
 }
