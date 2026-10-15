@@ -57,6 +57,7 @@ package enum LocalizationKey: String, CaseIterable {
     case fileListEmpty = "fileList.empty"
     case fileListClear = "fileList.clear"
     case fileListRemove = "fileList.remove"
+    case fileListOutputName = "fileList.outputName"
 
     case statusPending = "status.pending"
     case statusConverting = "status.converting"
@@ -72,9 +73,14 @@ package enum LocalizationKey: String, CaseIterable {
     case outputSkipExisting = "output.skipExisting"
     case outputVerifyAfterConversion = "output.verifyAfterConversion"
     case outputDeleteOriginalAfterConversion = "output.deleteOriginalAfterConversion"
+    case outputVerifyRequiredForDelete = "output.verifyRequiredForDelete"
 
     case actionStart = "action.start"
     case actionCancel = "action.cancel"
+
+    case confirmDeleteTitle = "confirmDelete.title"
+    case confirmDeleteMessage = "confirmDelete.message"
+    case confirmDeleteAction = "confirmDelete.action"
 
     case progressFormat = "progress.format"
     case storageInfo = "storage.info"
@@ -86,7 +92,9 @@ package enum LocalizationKey: String, CaseIterable {
     case errorSourceNotFound = "error.sourceNotFound"
     case errorOutputNotWritable = "error.outputNotWritable"
     case errorOutputExists = "error.outputExists"
+    case errorOutputConflict = "error.outputConflict"
     case errorVerificationFailed = "error.verificationFailed"
+    case errorContentMismatch = "error.contentMismatch"
     case errorDeleteOriginalFailed = "error.deleteOriginalFailed"
     case errorCopyFailed = "error.copyFailed"
 

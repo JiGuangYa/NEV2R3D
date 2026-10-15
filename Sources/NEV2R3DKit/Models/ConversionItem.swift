@@ -23,24 +23,40 @@ public struct ConversionItem: Identifiable, Sendable {
         self.errorMessage = nil
     }
 
-    public mutating func updateOutputDirectory(_ outputDirectory: URL) {
+    public mutating func updateOutputDirectory(_ outputDirectory: URL, duplicateIndex: Int = 1) {
         outputURL = Self.makeOutputURL(
             sourceURL: sourceURL,
             outputDirectory: outputDirectory,
-            sourceRootURL: sourceRootURL
+            sourceRootURL: sourceRootURL,
+            duplicateIndex: duplicateIndex
         )
     }
 
-    private static func makeOutputURL(sourceURL: URL, outputDirectory: URL, sourceRootURL: URL?) -> URL {
+    package var isRenamed: Bool {
+        outputURL.deletingPathExtension().lastPathComponent != sourceURL.deletingPathExtension().lastPathComponent
+    }
+
+    private static func makeOutputURL(
+        sourceURL: URL,
+        outputDirectory: URL,
+        sourceRootURL: URL?,
+        duplicateIndex: Int = 1
+    ) -> URL {
+        let stemURL: URL
         if let relativePath = relativePath(from: sourceRootURL, to: sourceURL) {
-            return outputDirectory
+            stemURL = outputDirectory
                 .appendingPathComponent(relativePath)
                 .deletingPathExtension()
-                .appendingPathExtension("R3D")
+        } else {
+            stemURL = outputDirectory
+                .appendingPathComponent(sourceURL.deletingPathExtension().lastPathComponent)
         }
 
-        return outputDirectory
-            .appendingPathComponent(sourceURL.deletingPathExtension().lastPathComponent)
+        // "-2", not "_002": RED names spanned clip segments with a trailing "_001", "_002"…
+        let stem = duplicateIndex > 1 ? "\(stemURL.lastPathComponent)-\(duplicateIndex)" : stemURL.lastPathComponent
+        return stemURL
+            .deletingLastPathComponent()
+            .appendingPathComponent(stem)
             .appendingPathExtension("R3D")
     }
 
@@ -57,5 +73,31 @@ public struct ConversionItem: Identifiable, Sendable {
 
         let relativePath = String(sourcePath.dropFirst(rootPath.count))
         return relativePath.isEmpty ? nil : relativePath
+    }
+}
+
+extension ConversionItem {
+    /// Labels each item with its parent folder. Items sharing a file name get the shortest folder
+    /// path that tells them apart, since cards often repeat the same DCIM/100NIKON layout.
+    package static func sourceFolderLabels(for items: [ConversionItem]) -> [UUID: String] {
+        let itemsByName = Dictionary(grouping: items) { $0.sourceURL.lastPathComponent.lowercased() }
+        var labels: [UUID: String] = [:]
+
+        for group in itemsByName.values {
+            let folders = group.map {
+                $0.sourceURL.deletingLastPathComponent().pathComponents.filter { $0 != "/" }
+            }
+            let deepest = folders.map(\.count).max() ?? 0
+            var depth = 1
+            while depth < deepest && Set(folders.map { Array($0.suffix(depth)) }).count < group.count {
+                depth += 1
+            }
+
+            for (item, components) in zip(group, folders) {
+                labels[item.id] = components.suffix(depth).joined(separator: "/")
+            }
+        }
+
+        return labels
     }
 }

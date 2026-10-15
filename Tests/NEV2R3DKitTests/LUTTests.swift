@@ -190,7 +190,7 @@ final class LUTTests: XCTestCase {
         for language in ["en", "zh-Hans"] {
             let path = L10n.bundle.path(forResource: language, ofType: "lproj")!
             let bundle = Bundle(path: path)!
-            for key in LocalizationKey.allCases where key.rawValue.hasPrefix("lut.") {
+            for key in LocalizationKey.allCases {
                 XCTAssertNotEqual(bundle.localizedString(forKey: key.rawValue, value: nil, table: nil), key.rawValue)
             }
         }

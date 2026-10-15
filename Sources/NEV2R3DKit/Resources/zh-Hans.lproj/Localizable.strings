@@ -12,6 +12,7 @@
 "fileList.empty" = "暂无文件";
 "fileList.clear" = "清空";
 "fileList.remove" = "移除";
+"fileList.outputName" = "输出为 %@";
 
 "status.pending" = "等待中";
 "status.converting" = "转换中...";
@@ -27,9 +28,14 @@
 "output.skipExisting" = "跳过已存在的文件";
 "output.verifyAfterConversion" = "校验转换结果";
 "output.deleteOriginalAfterConversion" = "转换后删除原文件";
+"output.verifyRequiredForDelete" = "删除原文件时必须校验";
 
 "action.start" = "开始转换";
 "action.cancel" = "取消";
+
+"confirmDelete.title" = "转换后删除原文件？";
+"confirmDelete.message" = "将处理 %d 个文件。每个文件的副本校验通过后，原文件会被永久删除，无法恢复。";
+"confirmDelete.action" = "转换并删除原文件";
 
 "progress.format" = "%d/%d";
 "storage.info" = "需要：%@ · 可用：%@ · 复制后：%@";
@@ -41,7 +47,9 @@
 "error.sourceNotFound" = "找不到源文件：%@";
 "error.outputNotWritable" = "输出目录不可写：%@";
 "error.outputExists" = "输出文件已存在：%@";
+"error.outputConflict" = "输出位置已有同名文件，且与源文件不一致：%@";
 "error.verificationFailed" = "%@ 校验失败：应为 %@，实际 %@";
+"error.contentMismatch" = "%@ 校验失败：内容与源文件不一致";
 "error.deleteOriginalFailed" = "删除原文件 %@ 失败：%@";
 "error.copyFailed" = "复制失败：%@";
 

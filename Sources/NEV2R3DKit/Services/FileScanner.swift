@@ -55,12 +55,7 @@ public enum FileScanner {
     }
 
     private static func isAcceptedFile(_ url: URL) -> Bool {
-        switch url.pathExtension.lowercased() {
-        case "nev", "nef":
-            return true
-        default:
-            return false
-        }
+        url.pathExtension.lowercased() == "nev"
     }
 
     private static func isRegularFile(_ url: URL) -> Bool {

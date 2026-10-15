@@ -85,7 +85,7 @@ public struct DropZoneView: View {
     }
 
     private var acceptedContentTypes: [UTType] {
-        ["nev", "nef"].compactMap { UTType(filenameExtension: $0) }
+        [UTType(filenameExtension: "nev")].compactMap { $0 }
     }
 
     private func fileURL(from provider: NSItemProvider) async -> URL? {

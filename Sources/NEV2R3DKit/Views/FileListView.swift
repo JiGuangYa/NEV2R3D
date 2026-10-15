@@ -44,9 +44,11 @@ public struct FileListView: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 140, maxHeight: .infinity)
             } else {
+                let folderLabels = ConversionItem.sourceFolderLabels(for: controller.items)
+
                 List {
                     ForEach(controller.items) { item in
-                        FileRow(item: item)
+                        FileRow(item: item, folderLabel: folderLabels[item.id])
                             .contextMenu {
                                 if item.status == .pending && !controller.isConverting {
                                     Button(role: .destructive) {
@@ -72,6 +74,7 @@ public struct FileListView: View {
 @MainActor
 private struct FileRow: View {
     let item: ConversionItem
+    let folderLabel: String?
 
     var body: some View {
         HStack(spacing: 8) {
@@ -82,6 +85,26 @@ private struct FileRow: View {
                 .font(.body)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .layoutPriority(1)
+
+            if let folderLabel, !folderLabel.isEmpty {
+                HStack(spacing: 3) {
+                    Image(systemName: "folder")
+                    Text(verbatim: folderLabel)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            if item.isRenamed {
+                Text(verbatim: L10n.string(.fileListOutputName, item.outputURL.lastPathComponent))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
 
             if let statusText {
                 Text(statusText)
@@ -97,6 +120,7 @@ private struct FileRow: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
+        .help(item.sourceURL.path(percentEncoded: false))
     }
 
     @ViewBuilder

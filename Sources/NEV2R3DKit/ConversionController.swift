@@ -10,8 +10,20 @@ public final class ConversionController: ObservableObject {
             refreshStoragePreflight()
         }
     }
-    @Published public var verifyAfterConversion: Bool = true
-    @Published public var deleteOriginalAfterConversion: Bool = false
+    @Published public var verifyAfterConversion: Bool = true {
+        didSet {
+            if !verifyAfterConversion {
+                deleteOriginalAfterConversion = false
+            }
+        }
+    }
+    @Published public var deleteOriginalAfterConversion: Bool = false {
+        didSet {
+            if deleteOriginalAfterConversion {
+                verifyAfterConversion = true
+            }
+        }
+    }
     @Published public var isConverting: Bool = false
     @Published public var progress: ConversionProgress?
     @Published public var storagePreflight: StoragePreflight?
@@ -41,6 +53,7 @@ public final class ConversionController: ObservableObject {
             ConversionItem(sourceURL: $0.url, outputDirectory: outputDir, sourceRootURL: $0.sourceRootURL)
         }
         items.append(contentsOf: newItems.filter { !existingPaths.contains($0.sourceURL.standardizedFileURL.path) })
+        assignUniqueOutputURLs()
         refreshStoragePreflight()
     }
 
@@ -56,6 +69,7 @@ public final class ConversionController: ObservableObject {
     public func remove(item: ConversionItem) {
         guard !isConverting, item.status == .pending else { return }
         items.removeAll { $0.id == item.id }
+        assignUniqueOutputURLs()
         refreshStoragePreflight()
     }
 
@@ -67,6 +81,7 @@ public final class ConversionController: ObservableObject {
             .map(\.id)
 
         items.removeAll { removableIDs.contains($0.id) }
+        assignUniqueOutputURLs()
         refreshStoragePreflight()
     }
 
@@ -76,10 +91,10 @@ public final class ConversionController: ObservableObject {
         lastManifestURL = nil
         manifestErrorMessage = nil
         for index in items.indices {
-            items[index].updateOutputDirectory(url)
             items[index].status = .pending
             items[index].errorMessage = nil
         }
+        assignUniqueOutputURLs()
         progress = nil
         refreshStoragePreflight()
     }
@@ -154,10 +169,8 @@ public final class ConversionController: ObservableObject {
 
         for itemID in itemIDs {
             guard !Task.isCancelled else { break }
-            guard let index = items.firstIndex(where: { $0.id == itemID }) else { continue }
+            guard let item = items.first(where: { $0.id == itemID }) else { continue }
 
-            let item = items[index]
-            items[index].errorMessage = nil
             progress = ConversionProgress(
                 completed: completed,
                 total: total,
@@ -165,82 +178,50 @@ public final class ConversionController: ObservableObject {
                 processedBytes: processedBytes
             )
 
-            if FileManager.default.fileExists(atPath: item.outputURL.path) {
-                do {
+            do {
+                if FileManager.default.fileExists(atPath: item.outputURL.path) {
                     guard skipExisting else {
                         throw FileConverter.ConversionError.outputAlreadyExists(item.outputURL)
                     }
 
-                    if verifyAfterConversion {
-                        try await Task.detached(priority: .utility) {
-                            try FileConverter.verifyCopiedFile(source: item.sourceURL, output: item.outputURL)
-                        }.value
-                    }
+                    try await checkExistingOutput(of: item, compareContents: verifyAfterConversion)
+                    setStatus(
+                        of: itemID,
+                        to: .skipped,
+                        errorMessage: verifyAfterConversion ? L10n.string(.statusAlreadyVerified) : nil
+                    )
+                } else {
+                    setStatus(of: itemID, to: .converting)
 
-                    if let currentIndex = items.firstIndex(where: { $0.id == itemID }) {
-                        items[currentIndex].status = .skipped
-                        items[currentIndex].errorMessage = verifyAfterConversion ? L10n.string(.statusAlreadyVerified) : nil
-                    }
-                } catch {
-                    if let currentIndex = items.firstIndex(where: { $0.id == itemID }) {
-                        items[currentIndex].status = .failed
-                        items[currentIndex].errorMessage = errorMessage(for: error)
-                    }
-                }
-            } else {
-                items[index].status = .converting
-
-                do {
-                    let output = try await Task.detached(priority: .utility) {
-                        let convertedOutput = try FileConverter.convert(
+                    let output = try await Self.runInBackground {
+                        try FileConverter.convert(
                             source: item.sourceURL,
                             outputURL: item.outputURL,
                             outputRootDirectory: outputDirectory,
                             verify: verifyAfterConversion
                         )
-                        if deleteOriginalAfterConversion {
-                            try Task.checkCancellation()
+                    }
+
+                    if let index = items.firstIndex(where: { $0.id == itemID }) {
+                        items[index].outputURL = output
+                    }
+                    setStatus(of: itemID, to: verifyAfterConversion ? .verified : .completed)
+                    convertedCount += 1
+
+                    // Cancelling after the copy finished keeps the original rather than deleting it.
+                    if deleteOriginalAfterConversion && verifyAfterConversion && !Task.isCancelled {
+                        try await Self.runInBackground {
                             try FileConverter.deleteOriginal(source: item.sourceURL)
                         }
-                        return convertedOutput
-                    }.value
-
-                    if let currentIndex = items.firstIndex(where: { $0.id == itemID }) {
-                        items[currentIndex].outputURL = output
-                        items[currentIndex].status = verifyAfterConversion ? .verified : .completed
-                        convertedCount += 1
-                    }
-                } catch FileConverter.ConversionError.outputAlreadyExists(let outputURL) {
-                    if let currentIndex = items.firstIndex(where: { $0.id == itemID }) {
-                        if skipExisting {
-                            do {
-                                if verifyAfterConversion {
-                                    try await Task.detached(priority: .utility) {
-                                        try FileConverter.verifyCopiedFile(source: item.sourceURL, output: outputURL)
-                                    }.value
-                                }
-                                items[currentIndex].status = .skipped
-                                items[currentIndex].errorMessage = verifyAfterConversion ? L10n.string(.statusAlreadyVerified) : nil
-                            } catch {
-                                items[currentIndex].status = .failed
-                                items[currentIndex].errorMessage = errorMessage(for: error)
-                            }
-                        } else {
-                            items[currentIndex].status = .failed
-                            items[currentIndex].errorMessage = L10n.string(.errorOutputExists, outputURL.lastPathComponent)
-                        }
-                    }
-                } catch is CancellationError {
-                    if let currentIndex = items.firstIndex(where: { $0.id == itemID }) {
-                        items[currentIndex].status = .pending
-                    }
-                    break
-                } catch {
-                    if let currentIndex = items.firstIndex(where: { $0.id == itemID }) {
-                        items[currentIndex].status = .failed
-                        items[currentIndex].errorMessage = errorMessage(for: error)
                     }
                 }
+            } catch is CancellationError {
+                if items.first(where: { $0.id == itemID })?.status == .converting {
+                    setStatus(of: itemID, to: .pending)
+                }
+                break
+            } catch {
+                setStatus(of: itemID, to: .failed, errorMessage: errorMessage(for: error))
             }
 
             completed += 1
@@ -255,6 +236,66 @@ public final class ConversionController: ObservableObject {
                 await appendManifestEntry(for: finalItem, batchID: batchID, outputDirectory: outputDirectory)
             }
             refreshStoragePreflight()
+        }
+    }
+
+    private func checkExistingOutput(of item: ConversionItem, compareContents: Bool) async throws {
+        do {
+            try await Self.runInBackground {
+                try FileConverter.verifyCopiedFile(
+                    source: item.sourceURL,
+                    output: item.outputURL,
+                    compareContents: compareContents
+                )
+            }
+        } catch FileConverter.ConversionError.verificationFailed, FileConverter.ConversionError.contentMismatch {
+            throw FileConverter.ConversionError.existingOutputDiffers(item.outputURL)
+        }
+    }
+
+    private func setStatus(of itemID: UUID, to status: ConversionStatus, errorMessage: String? = nil) {
+        guard let index = items.firstIndex(where: { $0.id == itemID }) else { return }
+        items[index].status = status
+        items[index].errorMessage = errorMessage
+    }
+
+    /// Two sources can map to one output path, e.g. DSC_0001.NEV from two camera bodies. Later
+    /// items get a numbered suffix; items already converted keep their name so it still matches
+    /// the file on disk.
+    private func assignUniqueOutputURLs() {
+        let outputDir = outputDirectory ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        var claimedPaths = Set(
+            items
+                .filter { !$0.status.isReadyForConversion }
+                .map { Self.outputKey(for: $0.outputURL) }
+        )
+
+        for index in items.indices where items[index].status.isReadyForConversion {
+            var duplicateIndex = 1
+            repeat {
+                items[index].updateOutputDirectory(outputDir, duplicateIndex: duplicateIndex)
+                duplicateIndex += 1
+            } while !claimedPaths.insert(Self.outputKey(for: items[index].outputURL)).inserted
+        }
+    }
+
+    // APFS and HFS+ volumes are case-insensitive by default.
+    private static func outputKey(for url: URL) -> String {
+        url.standardizedFileURL.path.lowercased()
+    }
+
+    /// `Task.detached` keeps file I/O off the main actor, but it does not inherit cancellation, so
+    /// forward it explicitly.
+    package static func runInBackground<T: Sendable>(
+        _ operation: @escaping @Sendable () throws -> T
+    ) async throws -> T {
+        let task = Task.detached(priority: .utility) {
+            try operation()
+        }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
         }
     }
 
@@ -303,6 +344,10 @@ public final class ConversionController: ObservableObject {
             return L10n.string(.errorOutputNotWritable, url.path)
         case FileConverter.ConversionError.outputAlreadyExists(let url):
             return L10n.string(.errorOutputExists, url.lastPathComponent)
+        case FileConverter.ConversionError.existingOutputDiffers(let url):
+            return L10n.string(.errorOutputConflict, url.lastPathComponent)
+        case FileConverter.ConversionError.contentMismatch(let output):
+            return L10n.string(.errorContentMismatch, output.lastPathComponent)
         case FileConverter.ConversionError.verificationFailed(_, let output, let expectedBytes, let actualBytes):
             return L10n.string(
                 .errorVerificationFailed,

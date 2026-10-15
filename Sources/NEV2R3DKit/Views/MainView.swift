@@ -5,6 +5,7 @@ public struct MainView: View {
     @ObservedObject private var controller: ConversionController
     @StateObject private var mediaBrowserController: MediaBrowserController
     @State private var selectedTab: MainTab = .convert
+    @State private var isConfirmingDeleteOriginal = false
 
     public init(controller: ConversionController) {
         _controller = ObservedObject(wrappedValue: controller)
@@ -106,7 +107,8 @@ public struct MainView: View {
             Toggle(L10n.string(.outputVerifyAfterConversion), isOn: $controller.verifyAfterConversion)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .disabled(controller.isConverting)
+                .disabled(controller.isConverting || controller.deleteOriginalAfterConversion)
+                .help(controller.deleteOriginalAfterConversion ? L10n.string(.outputVerifyRequiredForDelete) : "")
 
             Toggle(L10n.string(.outputDeleteOriginalAfterConversion), isOn: $controller.deleteOriginalAfterConversion)
                 .font(.caption)
@@ -176,15 +178,37 @@ public struct MainView: View {
                     .controlSize(.large)
                 } else {
                     Button(L10n.string(.actionStart)) {
-                        Task {
-                            await controller.startConversion()
+                        if controller.deleteOriginalAfterConversion {
+                            isConfirmingDeleteOriginal = true
+                        } else {
+                            startConversion()
                         }
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                     .disabled(!controller.canStart)
+                    .confirmationDialog(
+                        L10n.string(.confirmDeleteTitle),
+                        isPresented: $isConfirmingDeleteOriginal
+                    ) {
+                        Button(L10n.string(.confirmDeleteAction), role: .destructive) {
+                            startConversion()
+                        }
+                        Button(L10n.string(.actionCancel), role: .cancel) {}
+                    } message: {
+                        Text(verbatim: L10n.string(
+                            .confirmDeleteMessage,
+                            controller.items.filter { $0.status.isReadyForConversion }.count
+                        ))
+                    }
                 }
             }
+        }
+    }
+
+    private func startConversion() {
+        Task {
+            await controller.startConversion()
         }
     }
 

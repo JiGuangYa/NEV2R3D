@@ -98,7 +98,8 @@ Scans input for .NEV files.
 enum FileScanner {
     /// Given a list of URLs (files or directories), return all .NEV file URLs.
     /// Directories are scanned recursively.
-    /// Match case-insensitively: .nev, .NEV, .Nef all qualify.
+    /// Match case-insensitively: .nev, .NEV, .Nev all qualify.
+    /// Never accept .NEF — that is Nikon's still-photo RAW, not video.
     static func scan(urls: [URL]) -> [URL]
 }
 ```
@@ -120,7 +121,7 @@ enum FileConverter {
 }
 ```
 
-Implementation: `FileManager.default.copyItem(at:to:)` — the file content is identical, only the extension changes.
+Implementation: `copyfile(3)` with `COPYFILE_CLONE` (instant APFS clone on the same volume, regular copy otherwise) — the file content is identical, only the extension changes. The copy goes to a hidden `.<name>.R3D.nev2r3d-partial` file next to the output, which is fsynced, verified, then renamed, so an interrupted or failed copy never leaves a file under the final `.R3D` name. The copy callback checks `Task.isCancelled`, so cancelling stops a copy mid-file. Verification compares sizes and, unless the copy was a clone, the full contents byte for byte.
 
 ### ConversionController
 
@@ -156,14 +157,18 @@ struct ConversionProgress: Sendable {
 }
 ```
 
+Output paths are unique within the list: a file whose output path collides (case-insensitively) with an earlier item's gets a `-2`, `-3`… suffix, and the row shows the output name.
+
 Conversion runs on a background task via `Task { }`. Files are processed sequentially (no parallel copy — disk I/O bound). Each file:
-1. Check if output already exists → skip if `skipExisting` is true, else mark failed
+1. Check if output already exists → mark failed unless `skipExisting`; a skipped output must match the source size (and contents when verifying), otherwise mark failed as a conflict
 2. Set status to `.converting`
-3. Call `FileConverter.convert()`
-4. Set status to `.completed` or `.failed`
+3. Call `FileConverter.convert()` off the main actor, forwarding cancellation into it
+4. Set status to `.completed` / `.verified` or `.failed`; delete the original only after a verified conversion that was not cancelled
 5. Update progress
 
-Cancellation: check `Task.isCancelled` between files.
+Cancellation: check `Task.isCancelled` between files; it is also forwarded into the running copy or verification.
+
+Deleting originals requires verification: enabling `deleteOriginalAfterConversion` enables `verifyAfterConversion`, and disabling verification disables deletion. The UI asks for confirmation before starting a batch that deletes originals.
 
 ## UI Specification
 
@@ -183,7 +188,7 @@ Cancellation: check `Task.isCancelled` between files.
 ┌──────────────────────────────────────────────────┐
 │                                                  │
 │  NEV2R3D                                         │
-│  将 NEF 文件转换为 R3D 格式用于达芬奇 RED 工作流   │
+│  将 NEV 文件转换为 R3D 格式用于达芬奇 RED 工作流   │
 │                                                  │
 │  ┌ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┐   │
 │  │         folder.badge.plus (SF Symbol)     │   │
@@ -230,7 +235,7 @@ VStack(alignment: .leading, spacing: 8) {
 - **Drag hover state**: border color changes to `.accentColor`, background opacity increases
 - Accepts: files (`.fileURL`), filtered to `.NEV` extension + directories
 - On drop: call `controller.addFiles(urls:)`
-- "Select Files" opens `NSOpenPanel` with `allowedContentTypes: [.init(filenameExtension: "nef")!]`, `allowsMultipleSelection: true`
+- "Select Files" opens `NSOpenPanel` with `allowedContentTypes: [.init(filenameExtension: "nev")!]`, `allowsMultipleSelection: true`
 - "Select Folder" opens `NSOpenPanel` with `canChooseDirectories: true`, `canChooseFiles: false`
 
 #### 3. File List (`FileListView`)
@@ -305,8 +310,8 @@ Start with **en** and **zh-Hans** only. All user-visible strings must go through
 
 ```
 app.title = "NEV2R3D"
-app.subtitle.en = "Convert NEF files to R3D for DaVinci Resolve RED workflow"
-app.subtitle.zh = "将 NEF 文件转换为 R3D 格式用于达芬奇 RED 工作流"
+app.subtitle.en = "Convert NEV files to R3D for DaVinci Resolve RED workflow"
+app.subtitle.zh = "将 NEV 文件转换为 R3D 格式用于达芬奇 RED 工作流"
 
 dropZone.hint.en = "Drop .NEV files or folders here"
 dropZone.hint.zh = "拖拽 .NEV 文件或文件夹到此处"

@@ -12,6 +12,7 @@
 "fileList.empty" = "No files";
 "fileList.clear" = "Clear";
 "fileList.remove" = "Remove";
+"fileList.outputName" = "as %@";
 
 "status.pending" = "Pending";
 "status.converting" = "Converting...";
@@ -27,9 +28,14 @@
 "output.skipExisting" = "Skip existing files";
 "output.verifyAfterConversion" = "Verify after conversion";
 "output.deleteOriginalAfterConversion" = "Delete original files after conversion";
+"output.verifyRequiredForDelete" = "Verification is required while deleting originals";
 
 "action.start" = "Start Conversion";
 "action.cancel" = "Cancel";
+
+"confirmDelete.title" = "Delete originals after conversion?";
+"confirmDelete.message" = "%d files will be processed. Each original is permanently deleted once its copy passes verification. This cannot be undone.";
+"confirmDelete.action" = "Convert and Delete Originals";
 
 "progress.format" = "%d/%d";
 "storage.info" = "Needed: %@ · Free: %@ · After copy: %@";
@@ -41,7 +47,9 @@
 "error.sourceNotFound" = "Source file not found: %@";
 "error.outputNotWritable" = "Output directory is not writable: %@";
 "error.outputExists" = "Output file already exists: %@";
+"error.outputConflict" = "A different file with the same name already exists at the output: %@";
 "error.verificationFailed" = "Verification failed for %@: expected %@, got %@";
+"error.contentMismatch" = "%@ failed verification: contents differ from the source";
 "error.deleteOriginalFailed" = "Failed to delete original file %@: %@";
 "error.copyFailed" = "Copy failed: %@";
 
