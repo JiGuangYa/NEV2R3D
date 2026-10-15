@@ -360,10 +360,12 @@ notification.body.zh = "已成功转换 %d 个文件"
 ## Build & Packaging
 
 Run `scripts/package_release.sh` to produce:
-- `dist/NEV2R3D.app` — standalone app bundle
-- `dist/NEV2R3D.dmg` — disk image with /Applications symlink
+- `dist/NEV2R3D.app` — standalone universal (arm64 + x86_64) app bundle
+- `dist/NEV2R3D.dmg` — compressed read-only disk image with /Applications symlink, made with `diskutil image create from` (`hdiutil create` on hosts without `diskutil image`)
 - `dist/NEV2R3D.zip` — compressed archive
 - `dist/NEV2R3D.pkg` — installer package
+
+Version numbers come from git: `CFBundleShortVersionString` is the highest `vX.Y.Z` tag reachable from HEAD, and `CFBundleVersion` is `git rev-list --count HEAD`. With no such tag they fall back to `1.0.1` / `2`. The `APP_VERSION` and `APP_BUILD` environment variables override both. Tag a release (`git tag vX.Y.Z`) before packaging it.
 
 Bundle ID: `com.jiguang.NEV2R3D`
 
