@@ -17,6 +17,8 @@ public struct ConversionProgress: Sendable {
     public let fractionCompleted: Double
     public let bytesPerSecond: Double?
     public let estimatedSecondsRemaining: Double?
+    /// The current file is being written to, or checked in, the backup folder.
+    public let isBackingUp: Bool
 
     public init(
         completed: Int,
@@ -28,7 +30,8 @@ public struct ConversionProgress: Sendable {
         totalBytes: Int64 = 0,
         fractionCompleted: Double = 0,
         bytesPerSecond: Double? = nil,
-        estimatedSecondsRemaining: Double? = nil
+        estimatedSecondsRemaining: Double? = nil,
+        isBackingUp: Bool = false
     ) {
         self.completed = completed
         self.total = total
@@ -40,6 +43,7 @@ public struct ConversionProgress: Sendable {
         self.fractionCompleted = fractionCompleted
         self.bytesPerSecond = bytesPerSecond
         self.estimatedSecondsRemaining = estimatedSecondsRemaining
+        self.isBackingUp = isBackingUp
     }
 }
 
@@ -52,6 +56,7 @@ public struct BatchSummary: Sendable, Equatable {
     public let convertedBytes: Int64
     public let duration: TimeInterval
     public let outputDirectory: URL
+    public let backupDirectory: URL?
 
     public init(
         converted: Int,
@@ -60,7 +65,8 @@ public struct BatchSummary: Sendable, Equatable {
         unfinished: Int,
         convertedBytes: Int64,
         duration: TimeInterval,
-        outputDirectory: URL
+        outputDirectory: URL,
+        backupDirectory: URL? = nil
     ) {
         self.converted = converted
         self.skipped = skipped
@@ -69,6 +75,7 @@ public struct BatchSummary: Sendable, Equatable {
         self.convertedBytes = convertedBytes
         self.duration = duration
         self.outputDirectory = outputDirectory
+        self.backupDirectory = backupDirectory
     }
 }
 

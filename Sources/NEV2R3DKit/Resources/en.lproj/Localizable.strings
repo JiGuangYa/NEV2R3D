@@ -49,6 +49,14 @@
 "layout.byDate" = "One Folder per Recording Day";
 "options.title" = "Options";
 "options.deleteWarning" = "Each original is permanently deleted once its copy passes verification. You'll be asked to confirm before the batch starts.";
+"backup.title" = "Also back up to";
+"backup.choose" = "Choose...";
+"backup.remove" = "Stop Backing Up";
+"backup.label" = "Backup: %@";
+"backup.hint" = "Every file is also copied here and verified on its own. Originals are deleted only after both copies pass.";
+"backup.missing" = "Backup drive not connected";
+"backup.sameVolume" = "This is on the same disk as the output, so it won't help if that disk fails.";
+"backup.sameVolumeShort" = "Same disk as output";
 
 "action.start" = "Start Conversion";
 "action.cancel" = "Cancel";
@@ -81,6 +89,8 @@
 "progress.format" = "%d/%d";
 "progress.copying" = "Copying %d%%";
 "progress.verifying" = "Verifying %d%%";
+"progress.backingUp" = "Backing up %d%%";
+"progress.verifyingBackup" = "Verifying backup %d%%";
 "progress.speed" = "%@/s";
 "progress.remaining" = "About %@ left";
 "storage.unavailable" = "Needed: %@ · Free space unavailable";
@@ -97,6 +107,7 @@
 "error.deleteOriginalFailed" = "Failed to delete original file %@: %@";
 "error.discardExistingFailed" = "Couldn't move the existing %@ to the Trash: %@";
 "error.copyFailed" = "Copy failed: %@";
+"error.backup" = "Backup: %@";
 
 "notification.title" = "Conversion Complete";
 "notification.body" = "%d files converted successfully";

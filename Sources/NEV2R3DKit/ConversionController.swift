@@ -5,6 +5,10 @@ import SwiftUI
 public final class ConversionController: ObservableObject {
     @Published public var items: [ConversionItem] = []
     @Published public var outputDirectory: URL?
+    /// A second folder, usually on another drive, that receives its own verified copy of every file.
+    @Published public private(set) var backupDirectory: URL?
+    @Published public private(set) var backupPreflight: StoragePreflight?
+    @Published public private(set) var backupSharesOutputVolume = false
     @Published public var skipExisting: Bool = true {
         didSet {
             defaults.set(skipExisting, forKey: SettingsKey.skipExisting)
@@ -67,11 +71,16 @@ public final class ConversionController: ObservableObject {
             ?? .preserveStructure
 
         // A remembered directory on a drive that isn't mounted stays in defaults for next launch.
-        var isDirectory: ObjCBool = false
-        if let path = defaults.string(forKey: SettingsKey.outputDirectory),
-           FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
-           isDirectory.boolValue {
-            outputDirectory = URL(fileURLWithPath: path, isDirectory: true)
+        if let path = defaults.string(forKey: SettingsKey.outputDirectory) {
+            let url = URL(fileURLWithPath: path, isDirectory: true)
+            if Self.isExistingDirectory(url) {
+                outputDirectory = url
+            }
+        }
+        // A missing backup drive, unlike the output, stays selected and blocks starting, so a
+        // batch never runs without the backup that was asked for.
+        if let path = defaults.string(forKey: SettingsKey.backupDirectory) {
+            backupDirectory = URL(fileURLWithPath: path, isDirectory: true)
         }
         refreshStoragePreflight()
     }
@@ -82,6 +91,21 @@ public final class ConversionController: ObservableObject {
             && !isScanning
             && items.contains { $0.status.isReadyForConversion }
             && storagePreflight?.hasEnoughSpace != false
+            && !isBackupMissing
+            && backupPreflight?.hasEnoughSpace != false
+    }
+
+    public var isBackupMissing: Bool {
+        guard let backupDirectory else { return false }
+        return !Self.isExistingDirectory(backupDirectory)
+    }
+
+    /// The backup folder to write to, unless it is the output folder itself.
+    private var activeBackupDirectory: URL? {
+        guard let backupDirectory, let outputDirectory,
+              Self.outputKey(for: backupDirectory) != Self.outputKey(for: outputDirectory)
+        else { return nil }
+        return backupDirectory
     }
 
     public func addFiles(urls: [URL]) async {
@@ -156,6 +180,28 @@ public final class ConversionController: ObservableObject {
         refreshStoragePreflight()
     }
 
+    /// Choosing a backup folder queues every item again so finished ones get backed up too;
+    /// outputs that are already in place are checked and kept when skipping existing files.
+    public func updateBackupDirectory(_ url: URL?) {
+        guard !isConverting else { return }
+        backupDirectory = url
+
+        if let url {
+            defaults.set(url.path, forKey: SettingsKey.backupDirectory)
+            lastBatchSummary = nil
+            for index in items.indices {
+                items[index].status = .pending
+                items[index].errorMessage = nil
+                items[index].hasOutputConflict = false
+                items[index].sha256 = nil
+            }
+            progress = nil
+        } else {
+            defaults.removeObject(forKey: SettingsKey.backupDirectory)
+        }
+        refreshStoragePreflight()
+    }
+
     public func startConversion() async {
         await runConversion(of: nil, overwriting: [])
     }
@@ -186,6 +232,7 @@ public final class ConversionController: ObservableObject {
         guard !batch.isEmpty else { return }
         let itemIDs = batch.map(\.id)
 
+        let backupDir = activeBackupDirectory
         let shouldSkipExisting = skipExisting
         let shouldVerify = verifyAfterConversion
         let shouldDeleteOriginal = deleteOriginalAfterConversion
@@ -205,6 +252,7 @@ public final class ConversionController: ObservableObject {
         batchProgress = BatchProgress(
             total: batch.count,
             totalBytes: batch.reduce(Int64(0)) { $0 + $1.fileSize },
+            copies: backupDir == nil ? 1 : 2,
             verifies: shouldVerify
         )
         publishProgress()
@@ -225,6 +273,7 @@ public final class ConversionController: ObservableObject {
             await self.convertItems(
                 itemIDs: itemIDs,
                 outputDirectory: outputDir,
+                backupDirectory: backupDir,
                 skipExisting: shouldSkipExisting,
                 verifyAfterConversion: shouldVerify,
                 deleteOriginalAfterConversion: shouldDeleteOriginal,
@@ -241,7 +290,8 @@ public final class ConversionController: ObservableObject {
         lastBatchSummary = Self.summary(
             of: items.filter { itemIDs.contains($0.id) },
             duration: Date().timeIntervalSince(startedAt),
-            outputDirectory: outputDir
+            outputDirectory: outputDir,
+            backupDirectory: backupDir
         )
     }
 
@@ -249,7 +299,12 @@ public final class ConversionController: ObservableObject {
         lastBatchSummary = nil
     }
 
-    package static func summary(of batch: [ConversionItem], duration: TimeInterval, outputDirectory: URL) -> BatchSummary {
+    package static func summary(
+        of batch: [ConversionItem],
+        duration: TimeInterval,
+        outputDirectory: URL,
+        backupDirectory: URL? = nil
+    ) -> BatchSummary {
         let converted = batch.filter { $0.status == .verified || $0.status == .completed }
         return BatchSummary(
             converted: converted.count,
@@ -258,13 +313,15 @@ public final class ConversionController: ObservableObject {
             unfinished: batch.filter { $0.status == .pending }.count,
             convertedBytes: converted.reduce(Int64(0)) { $0 + $1.fileSize },
             duration: duration,
-            outputDirectory: outputDirectory
+            outputDirectory: outputDirectory,
+            backupDirectory: backupDirectory
         )
     }
 
     private func convertItems(
         itemIDs: [UUID],
         outputDirectory: URL,
+        backupDirectory: URL?,
         skipExisting: Bool,
         verifyAfterConversion: Bool,
         deleteOriginalAfterConversion: Bool,
@@ -291,106 +348,209 @@ public final class ConversionController: ObservableObject {
             guard !Task.isCancelled else { break }
             guard let item = items.first(where: { $0.id == itemID }) else { continue }
 
-            let counter = TransferCounter()
-            let reportProgress: FileConverter.ProgressHandler = { phase, bytes in
-                counter.record(phase, bytes: bytes)
+            var destinations = [OutputDestination(outputURL: item.outputURL, rootDirectory: outputDirectory, isBackup: false)]
+            if let backupDirectory {
+                destinations.append(OutputDestination(
+                    outputURL: item.outputURL(in: backupDirectory),
+                    rootDirectory: backupDirectory,
+                    isBackup: true
+                ))
             }
-            batchProgress?.current = CurrentTransfer(
-                name: item.sourceURL.lastPathComponent,
-                size: item.fileSize,
-                counter: counter
-            )
-            publishProgress()
 
-            do {
-                let overwrite = overwriting.contains(itemID)
-                if !overwrite && FileManager.default.fileExists(atPath: item.outputURL.path) {
-                    guard skipExisting else {
-                        throw FileConverter.ConversionError.outputAlreadyExists(item.outputURL)
-                    }
+            setStatus(of: itemID, to: .converting)
+            var outcomes: [DestinationOutcome] = []
+            var wasCancelled = false
 
-                    let checksum = try await checkExistingOutput(
-                        of: item,
-                        compareContents: verifyAfterConversion,
-                        progress: reportProgress
-                    )
-                    setStatus(
-                        of: itemID,
-                        to: .skipped,
-                        errorMessage: verifyAfterConversion ? L10n.string(.statusAlreadyVerified) : nil
-                    )
-                    setChecksum(checksum, of: itemID)
+            // The backup is only written once the output succeeded, and each gets its own check.
+            for destination in destinations {
+                let counter = TransferCounter()
+                if destination.isBackup {
+                    batchProgress?.current?.advance(to: counter, isBackup: true)
                 } else {
-                    setStatus(of: itemID, to: .converting)
-
-                    let discardExisting = discardExistingOutput
-                    let output = try await Self.runInBackground {
-                        try FileConverter.convert(
-                            source: item.sourceURL,
-                            outputURL: item.outputURL,
-                            outputRootDirectory: outputDirectory,
-                            verify: verifyAfterConversion,
-                            overwrite: overwrite,
-                            discardExisting: discardExisting,
-                            progress: reportProgress
-                        )
-                    }
-
-                    if let index = items.firstIndex(where: { $0.id == itemID }) {
-                        items[index].outputURL = output.url
-                    }
-                    setStatus(of: itemID, to: verifyAfterConversion ? .verified : .completed)
-                    setChecksum(output.sha256, of: itemID)
-                    convertedCount += 1
-
-                    // Cancelling after the copy finished keeps the original rather than deleting it.
-                    if deleteOriginalAfterConversion && verifyAfterConversion && !Task.isCancelled {
-                        try await Self.runInBackground {
-                            try FileConverter.deleteOriginal(source: item.sourceURL)
-                        }
-                    }
+                    batchProgress?.current = CurrentTransfer(
+                        name: item.sourceURL.lastPathComponent,
+                        size: item.fileSize,
+                        counter: counter
+                    )
                 }
-            } catch is CancellationError {
-                if items.first(where: { $0.id == itemID })?.status == .converting {
-                    setStatus(of: itemID, to: .pending)
+                publishProgress()
+
+                do {
+                    let copy = try await transfer(
+                        item.sourceURL,
+                        to: destination,
+                        skipExisting: skipExisting,
+                        verify: verifyAfterConversion,
+                        overwrite: overwriting.contains(itemID),
+                        progress: { phase, bytes in counter.record(phase, bytes: bytes) }
+                    )
+                    outcomes.append(DestinationOutcome(
+                        destination: destination,
+                        url: copy.url,
+                        status: copy.wroteCopy ? (verifyAfterConversion ? .verified : .completed) : .skipped,
+                        message: !copy.wroteCopy && verifyAfterConversion ? L10n.string(.statusAlreadyVerified) : nil,
+                        sha256: copy.sha256,
+                        wroteCopy: copy.wroteCopy
+                    ))
+                } catch is CancellationError {
+                    wasCancelled = true
+                    break
+                } catch {
+                    outcomes.append(DestinationOutcome(
+                        destination: destination,
+                        url: destination.outputURL,
+                        status: .failed,
+                        message: errorMessage(for: error),
+                        error: error
+                    ))
+                    break
                 }
-                break
-            } catch {
+            }
+
+            if let failure = outcomes.first(where: { $0.error != nil }), let error = failure.error {
+                let message = failure.message ?? error.localizedDescription
                 setStatus(
                     of: itemID,
                     to: .failed,
-                    errorMessage: errorMessage(for: error),
+                    errorMessage: failure.destination.isBackup ? L10n.string(.errorBackup, message) : message,
                     outputConflict: Self.isOutputConflict(error)
                 )
+            } else if wasCancelled {
+                setStatus(of: itemID, to: .pending)
+            } else {
+                let wroteCopy = outcomes.contains { $0.wroteCopy }
+                if let output = outcomes.first, let index = items.firstIndex(where: { $0.id == itemID }) {
+                    items[index].outputURL = output.url
+                }
+                setStatus(
+                    of: itemID,
+                    to: wroteCopy ? (verifyAfterConversion ? .verified : .completed) : .skipped,
+                    errorMessage: !wroteCopy && verifyAfterConversion ? L10n.string(.statusAlreadyVerified) : nil
+                )
+                setChecksum(outcomes.lazy.compactMap(\.sha256).first, of: itemID)
+
+                if wroteCopy {
+                    convertedCount += 1
+
+                    // Cancelling after the copies finished keeps the original rather than deleting it.
+                    if deleteOriginalAfterConversion && verifyAfterConversion && !Task.isCancelled {
+                        do {
+                            try await Self.runInBackground {
+                                try FileConverter.deleteOriginal(source: item.sourceURL)
+                            }
+                        } catch {
+                            let message = errorMessage(for: error)
+                            setStatus(of: itemID, to: .failed, errorMessage: message)
+                            outcomes[0].status = .failed
+                            outcomes[0].message = message
+                        }
+                    }
+                }
             }
 
             batchProgress?.finishCurrent()
             publishProgress()
-            if let finalItem = items.first(where: { $0.id == itemID }) {
-                await appendManifestEntry(for: finalItem, batchID: batchID, outputDirectory: outputDirectory)
+            for outcome in outcomes {
+                await appendManifestEntry(
+                    ConversionManifestEntry(
+                        sourceURL: item.sourceURL,
+                        outputURL: outcome.url,
+                        status: outcome.status,
+                        fileSize: item.fileSize,
+                        message: outcome.message,
+                        sha256: outcome.sha256,
+                        batchID: batchID
+                    ),
+                    in: outcome.destination.rootDirectory,
+                    isBackup: outcome.destination.isBackup
+                )
             }
             refreshStoragePreflight()
+
+            if wasCancelled {
+                break
+            }
         }
+    }
+
+    /// Writes one destination's copy, or keeps a copy that is already there: when skipping
+    /// existing files and it matches, or when overwriting and it is identical, so a destination
+    /// that was fine isn't sent to the Trash because the other one conflicted.
+    private func transfer(
+        _ source: URL,
+        to destination: OutputDestination,
+        skipExisting: Bool,
+        verify: Bool,
+        overwrite: Bool,
+        progress: @escaping FileConverter.ProgressHandler
+    ) async throws -> TransferredCopy {
+        let outputURL = destination.outputURL
+        var replacesExisting = false
+
+        if FileManager.default.fileExists(atPath: outputURL.path) {
+            if overwrite {
+                do {
+                    let checksum = try await Self.runInBackground {
+                        try FileConverter.verifyCopiedFile(source: source, output: outputURL, progress: progress)
+                    }
+                    return TransferredCopy(url: outputURL, sha256: checksum, wroteCopy: false)
+                } catch FileConverter.ConversionError.verificationFailed, FileConverter.ConversionError.contentMismatch {
+                    replacesExisting = true
+                }
+            } else {
+                guard skipExisting else {
+                    throw FileConverter.ConversionError.outputAlreadyExists(outputURL)
+                }
+                let checksum = try await checkExistingOutput(
+                    source: source,
+                    output: outputURL,
+                    compareContents: verify,
+                    progress: progress
+                )
+                return TransferredCopy(url: outputURL, sha256: checksum, wroteCopy: false)
+            }
+        }
+
+        let rootDirectory = destination.rootDirectory
+        let discardExisting = discardExistingOutput
+        let overwritesExisting = replacesExisting
+        let output = try await Self.runInBackground {
+            try FileConverter.convert(
+                source: source,
+                outputURL: outputURL,
+                outputRootDirectory: rootDirectory,
+                verify: verify,
+                overwrite: overwritesExisting,
+                discardExisting: discardExisting,
+                progress: progress
+            )
+        }
+        return TransferredCopy(url: output.url, sha256: output.sha256, wroteCopy: true)
     }
 
     private func publishProgress() {
         guard var batch = batchProgress else { return }
 
-        let snapshot = batch.current?.counter.snapshot ?? TransferCounter.Snapshot()
-        let currentSize = batch.current?.size ?? 0
+        let current = batch.current
+        let snapshot = current?.counter.snapshot ?? TransferCounter.Snapshot()
+        let currentSize = current?.size ?? 0
+        let finishedCopies = Int64(current?.finishedCopies ?? 0)
         let copied = min(snapshot.copiedBytes, currentSize)
         let verified = min(snapshot.verifiedBytes, currentSize)
 
         batch.throughput.record(
-            bytes: batch.finishedTransferredBytes + snapshot.copiedBytes + snapshot.verifiedBytes,
+            bytes: batch.finishedTransferredBytes + (current?.transferredBytes ?? 0),
             at: ProcessInfo.processInfo.systemUptime
         )
         batchProgress = batch
 
-        // Verification reads the whole file again, so it counts as much work as the copy.
-        let workPerByte: Int64 = batch.verifies ? 2 : 1
-        let totalWork = batch.totalBytes * workPerByte
-        let doneWork = batch.finishedBytes * workPerByte + copied + (batch.verifies ? verified : 0)
+        // Verification reads the whole file again, so it counts as much work as the copy; a
+        // backup repeats both.
+        let copies = Int64(batch.copies)
+        let workPerCopy: Int64 = batch.verifies ? 2 : 1
+        let totalWork = batch.totalBytes * copies * workPerCopy
+        let doneWork = (batch.finishedBytes * copies + finishedCopies * currentSize) * workPerCopy
+            + copied + (batch.verifies ? verified : 0)
         let fraction = totalWork > 0
             ? min(Double(doneWork) / Double(totalWork), 1)
             : Double(batch.completed) / Double(max(batch.total, 1))
@@ -409,33 +569,35 @@ public final class ConversionController: ObservableObject {
         progress = ConversionProgress(
             completed: batch.completed,
             total: batch.total,
-            currentFileName: batch.current?.name ?? "",
+            currentFileName: current?.name ?? "",
             currentPhase: snapshot.phase,
             currentPhaseFraction: currentSize > 0 ? Double(phaseBytes) / Double(currentSize) : 0,
-            processedBytes: batch.finishedBytes + copied,
-            totalBytes: batch.totalBytes,
+            processedBytes: batch.finishedBytes * copies + finishedCopies * currentSize + copied,
+            totalBytes: batch.totalBytes * copies,
             fractionCompleted: fraction,
             bytesPerSecond: speed,
-            estimatedSecondsRemaining: speed.map { Double(max(totalWork - doneWork, 0)) / $0 }
+            estimatedSecondsRemaining: speed.map { Double(max(totalWork - doneWork, 0)) / $0 },
+            isBackingUp: current?.isBackup ?? false
         )
     }
 
     private func checkExistingOutput(
-        of item: ConversionItem,
+        source: URL,
+        output: URL,
         compareContents: Bool,
         progress: @escaping FileConverter.ProgressHandler
     ) async throws -> String? {
         do {
             return try await Self.runInBackground {
                 try FileConverter.verifyCopiedFile(
-                    source: item.sourceURL,
-                    output: item.outputURL,
+                    source: source,
+                    output: output,
                     compareContents: compareContents,
                     progress: progress
                 )
             }
         } catch FileConverter.ConversionError.verificationFailed, FileConverter.ConversionError.contentMismatch {
-            throw FileConverter.ConversionError.existingOutputDiffers(item.outputURL)
+            throw FileConverter.ConversionError.existingOutputDiffers(output)
         }
     }
 
@@ -505,45 +667,77 @@ public final class ConversionController: ObservableObject {
         }
     }
 
-    private func appendManifestEntry(for item: ConversionItem, batchID: UUID, outputDirectory: URL) async {
-        let entry = ConversionManifestEntry(item: item, batchID: batchID)
-
+    private func appendManifestEntry(_ entry: ConversionManifestEntry, in directory: URL, isBackup: Bool) async {
         do {
             let manifestURL = try await Task.detached(priority: .utility) {
-                try ConversionManifestWriter.append(entries: [entry], outputDirectory: outputDirectory)
+                try ConversionManifestWriter.append(entries: [entry], outputDirectory: directory)
             }.value
-            lastManifestURL = manifestURL
+            if !isBackup {
+                lastManifestURL = manifestURL
+            }
         } catch {
-            manifestErrorMessage = error.localizedDescription
+            manifestErrorMessage = isBackup
+                ? L10n.string(.errorBackup, error.localizedDescription)
+                : error.localizedDescription
         }
     }
 
-    private func refreshStoragePreflight() {
+    /// Also called when a drive is mounted or unmounted, since that can make the backup appear
+    /// or disappear.
+    package func refreshStoragePreflight() {
         guard let outputDirectory else {
             storagePreflight = nil
+            backupPreflight = nil
+            backupSharesOutputVolume = false
             return
         }
 
-        let values = try? outputDirectory.resourceValues(forKeys: [
+        let output = Self.preflight(for: items, in: outputDirectory) { $0.outputURL }
+        storagePreflight = output.preflight
+
+        guard let backupDirectory, Self.isExistingDirectory(backupDirectory) else {
+            backupPreflight = nil
+            backupSharesOutputVolume = false
+            return
+        }
+
+        let backup = Self.preflight(for: items, in: backupDirectory) { $0.outputURL(in: backupDirectory) }
+        backupPreflight = activeBackupDirectory == nil ? nil : backup.preflight
+        backupSharesOutputVolume = output.volume != nil && output.volume == backup.volume
+    }
+
+    private static func preflight(
+        for items: [ConversionItem],
+        in directory: URL,
+        outputURL: (ConversionItem) -> URL
+    ) -> (preflight: StoragePreflight, volume: URL?) {
+        let values = try? directory.resourceValues(forKeys: [
             .volumeAvailableCapacityForImportantUsageKey,
             .volumeAvailableCapacityKey,
             .volumeTotalCapacityKey,
             .volumeURLKey,
             .volumeSupportsFileCloningKey
         ])
-        let cloneVolume = values?.volumeSupportsFileCloning == true ? values?.volume : nil
+        let volume = values?.volume?.standardizedFileURL
+        let cloneVolume = values?.volumeSupportsFileCloning == true ? volume : nil
         let requiredBytes = items
-            .filter { $0.status.isReadyForConversion && !FileManager.default.fileExists(atPath: $0.outputURL.path) }
-            .reduce(Int64(0)) { $0 + Self.bytesNeeded(for: $1, cloningOnto: cloneVolume) }
+            .filter { $0.status.isReadyForConversion && !FileManager.default.fileExists(atPath: outputURL($0).path) }
+            .reduce(Int64(0)) { $0 + bytesNeeded(for: $1, cloningOnto: cloneVolume) }
 
-        storagePreflight = StoragePreflight(
+        let preflight = StoragePreflight(
             requiredBytes: requiredBytes,
-            availableBytes: Self.effectiveAvailableCapacity(
+            availableBytes: effectiveAvailableCapacity(
                 importantUsage: values?.volumeAvailableCapacityForImportantUsage,
                 available: values?.volumeAvailableCapacity.map(Int64.init)
             ),
             totalBytes: values?.volumeTotalCapacity.map(Int64.init)
         )
+        return (preflight, volume)
+    }
+
+    nonisolated private static func isExistingDirectory(_ url: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
     }
 
     /// A file on the same cloning-capable volume as the output becomes an APFS clone that shares
@@ -604,17 +798,65 @@ private enum SettingsKey {
     static let skipExisting = "skipExisting"
     static let verifyAfterConversion = "verifyAfterConversion"
     static let outputLayout = "outputLayout"
+    static let backupDirectory = "backupDirectoryPath"
+}
+
+private struct OutputDestination: Sendable {
+    let outputURL: URL
+    let rootDirectory: URL
+    let isBackup: Bool
+}
+
+private struct TransferredCopy: Sendable {
+    let url: URL
+    let sha256: String?
+    /// False when a matching copy was already there and was kept.
+    let wroteCopy: Bool
+}
+
+/// What happened at one destination, recorded in that destination's manifest.
+private struct DestinationOutcome {
+    let destination: OutputDestination
+    var url: URL
+    var status: ConversionStatus
+    var message: String?
+    var sha256: String?
+    var wroteCopy = false
+    var error: Error?
 }
 
 private struct CurrentTransfer {
     let name: String
     let size: Int64
-    let counter: TransferCounter
+    var counter: TransferCounter
+    var isBackup = false
+    /// Destinations this file has already been written to, and the bytes that took.
+    var finishedCopies = 0
+    var finishedTransferredBytes: Int64 = 0
+
+    init(name: String, size: Int64, counter: TransferCounter) {
+        self.name = name
+        self.size = size
+        self.counter = counter
+    }
+
+    var transferredBytes: Int64 {
+        let snapshot = counter.snapshot
+        return finishedTransferredBytes + snapshot.copiedBytes + snapshot.verifiedBytes
+    }
+
+    mutating func advance(to counter: TransferCounter, isBackup: Bool) {
+        finishedTransferredBytes = transferredBytes
+        finishedCopies += 1
+        self.counter = counter
+        self.isBackup = isBackup
+    }
 }
 
 private struct BatchProgress {
     let total: Int
     let totalBytes: Int64
+    let copies: Int
     let verifies: Bool
     var completed = 0
     var finishedBytes: Int64 = 0
@@ -624,10 +866,9 @@ private struct BatchProgress {
 
     mutating func finishCurrent() {
         guard let current else { return }
-        let snapshot = current.counter.snapshot
         completed += 1
         finishedBytes += current.size
-        finishedTransferredBytes += snapshot.copiedBytes + snapshot.verifiedBytes
+        finishedTransferredBytes += current.transferredBytes
         self.current = nil
     }
 }

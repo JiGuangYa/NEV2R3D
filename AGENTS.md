@@ -159,6 +159,7 @@ Implementation: `copyfile(3)` with `COPYFILE_CLONE` (instant APFS clone on the s
 final class ConversionController: ObservableObject {
     @Published var items: [ConversionItem] = []
     @Published var outputDirectory: URL?          // user-selected output dir
+    @Published private(set) var backupDirectory: URL?  // optional second destination
     @Published var skipExisting: Bool = true       // skip if .R3D already exists
     @Published var outputLayout: OutputLayout      // preserveStructure, flat, byCard, byDate
     @Published var isConverting: Bool = false
@@ -181,6 +182,9 @@ final class ConversionController: ObservableObject {
 
     // Convert one item whose output conflicted; the old output goes to the Trash
     func overwriteExistingOutput(of item: ConversionItem) async
+
+    // Set or clear the backup folder (nil stops backing up)
+    func updateBackupDirectory(_ url: URL?)
 }
 
 struct ConversionProgress: Sendable {
@@ -194,17 +198,18 @@ struct ConversionProgress: Sendable {
     let fractionCompleted: Double           // copy and verification each count as one pass
     let bytesPerSecond: Double?             // over the last 5 s
     let estimatedSecondsRemaining: Double?
+    let isBackingUp: Bool                   // the current pass is the backup copy
 }
 ```
 
 Output paths are unique within the list: a file whose output path collides (case-insensitively) with an earlier item's gets a `-2`, `-3`… suffix, and the row shows the output name.
 
 Conversion runs on a background task via `Task { }`. Files are processed sequentially (no parallel copy — disk I/O bound). Each file:
-1. Check if output already exists → mark failed unless `skipExisting`; a skipped output must match the source size (and contents when verifying), otherwise mark failed as a conflict
-2. Set status to `.converting`
-3. Call `FileConverter.convert()` off the main actor, forwarding cancellation into it
-4. Set status to `.completed` / `.verified` or `.failed`; delete the original only after a verified conversion that was not cancelled
-5. Update progress
+1. Set status to `.converting`
+2. For the output, then the backup (if set and the output succeeded): if the file already exists → fail unless `skipExisting`; a kept file must match the source size (and contents when verifying), otherwise fail as a conflict. Otherwise call `FileConverter.convert()` off the main actor, forwarding cancellation into it. Both copies are made from the original source, each verified on its own
+3. Set status to `.completed` / `.verified` when either destination got a new copy, `.skipped` when both were kept, or `.failed` (a backup failure is prefixed "备份：")
+4. Delete the original only after a verified conversion that was not cancelled, which with a backup means both copies passed
+5. Append a manifest row in each destination that was attempted, and update progress
 
 Cancellation: check `Task.isCancelled` between files; it is also forwarded into the running copy or verification.
 
@@ -214,11 +219,15 @@ Progress is tracked in bytes: the copy callback and the verification loop write 
 
 While converting, a `ProcessInfo` activity keeps the system awake, the window's close button is disabled, and ⌘Q asks for confirmation; confirming cancels the batch (removing the partial file) before quitting.
 
-A failed item whose output conflicts (already exists, or differs from the source) offers "Overwrite". The new copy is verified first, then the old output is moved to the Trash, never deleted, since it may be another clip's only copy.
+A failed item whose output conflicts (already exists, or differs from the source) offers "Overwrite". The new copy is verified first, then the old output is moved to the Trash, never deleted, since it may be another clip's only copy. Overwriting only replaces a destination whose file differs from the source; an identical one is kept, so a conflict in the backup never sends a good output to the Trash.
 
-Storage preflight counts the bytes of ready items whose output doesn't exist yet, except files on the output's own cloning-capable volume: those become APFS clones and need no new space.
+Storage preflight counts the bytes of ready items whose output doesn't exist yet, except files on the output's own cloning-capable volume: those become APFS clones and need no new space. The backup gets its own preflight (`backupPreflight`), and `backupSharesOutputVolume` flags a backup on the output's disk.
 
-Settings: the output directory, `skipExisting`, `verifyAfterConversion`, `outputLayout` and the card prompt are stored in `UserDefaults`; `deleteOriginalAfterConversion` always starts off. A remembered output directory that isn't mounted at launch stays in defaults but isn't shown.
+### Backup destination
+
+An optional second folder, usually on another drive, receives its own verified copy of every file, at the same path below it as below the output (`ConversionItem.outputURL(in:)`, built from the item's layout and duplicate index rather than by comparing paths). Progress counts both copies. The backup gets its own `NEV2R3D_manifest.csv`. A backup folder that is the output folder itself is ignored. Choosing a backup folder queues every item again, so finished ones get backed up; outputs already in place are checked and kept. A remembered backup on a drive that isn't mounted stays selected and blocks starting (`isBackupMissing`), so a batch never silently runs without it; mount and unmount notifications refresh this.
+
+Settings: the output directory, the backup directory, `skipExisting`, `verifyAfterConversion`, `outputLayout` and the card prompt are stored in `UserDefaults`; `deleteOriginalAfterConversion` always starts off. A remembered output directory that isn't mounted at launch stays in defaults but isn't shown.
 
 Output layouts decide the folders below the output directory: `preserveStructure` mirrors the folders below what was added (single files land at the top), `flat` puts everything at the top, `byCard` uses the source volume's name, `byDate` a `yyyy-MM-dd` folder from the file's creation date. Changing the layout recomputes the outputs of items that haven't been converted.
 
@@ -295,13 +304,15 @@ While converting, the destination capsule morphs into the progress readout and �
 
 - A `GlassEffectContainer` in a bottom `safeAreaInset`; its elements morph with `glassEffectID`
 - Destination: `.glass` capsule button with the folder's Finder icon (a drive's own icon on external volumes), the folder name, "需要 … · 可用 …" (red when there isn't enough space) and a capacity bar: space already used in grey, this batch in the accent color (red when it doesn't fit). The tooltip shows the full path; clicking chooses the directory.
+- Backup: when a backup folder is set, a second, smaller `.glass` capsule follows the destination: the folder's icon, "备份：NAME", "需要 … · 可用 …" and a capacity bar. Orange "与输出同一磁盘" when it shares the output's disk; a red drive icon and "备份盘未连接" when it isn't mounted. Clicking chooses another folder.
 - Options: circular `.glass` button opening a popover with switches for 跳过已存在的文件, 校验转换结果 (locked on while deleting originals) and 转换后删除原文件 (red, with a warning), plus the manifest location or error. A red dot marks a manifest error.
 - Action: 开始转换 as `.glassProminent` (⌘↩); while converting, 取消 as `.glass` (Esc)
-- The options popover starts with 输出结构 (a menu of the four layouts, with an example path for the first file), then switches for 插入存储卡时提示, 跳过已存在的文件 and 校验转换结果
+- The options popover starts with 输出结构 (a menu of the four layouts, with an example path for the first file), then 同时备份到 (选择… or the folder's name with a clear button, above a hint, the same-disk warning or "备份盘未连接"), then switches for 插入存储卡时提示, 跳过已存在的文件 and 校验转换结果
+- While the backup copy runs, the readout and the row say "备份中 51%" / "校验备份 40%"
 
 #### Batch Summary Banner
 
-- After a batch, a glass capsule at the top: 转换完成 / 转换已取消 with "已转换 N · 已存在 N · 失败 N · size · 用时 …" and the icon green, orange (failures) or grey (cancelled), followed by 在 Finder 中显示 (opens the output directory) and a dismiss button
+- After a batch, a glass capsule at the top: 转换完成 / 转换已取消 with "已转换 N · 已存在 N · 失败 N · size · 备份：NAME · 用时 …" (the backup part only when the batch had one) and the icon green, orange (failures) or grey (cancelled), followed by 在 Finder 中显示 (opens the output directory) and a dismiss button
 - Cleared when a new batch starts, the list is cleared or the output directory changes
 
 #### Card Banner
@@ -321,7 +332,7 @@ While converting, the destination capsule morphs into the progress readout and �
 ### Interaction Flow
 
 1. User drags files/folders anywhere on the window, uses ＋ / ⌘O / the empty-state buttons, opens them from Finder or the Dock, or adds an inserted card → files scanned in the background and added (deduplicated by source path)
-2. User chooses the output directory in the bottom bar (remembered across launches)
+2. User chooses the output directory in the bottom bar, and optionally a backup folder in the options popover (both remembered across launches)
 3. User clicks 开始转换 (⌘↩), confirming first if originals will be deleted
 4. Rows update in place; the bar shows progress, speed and time left
 5. On completion: system notification if app not focused (`UNUserNotificationCenter`)

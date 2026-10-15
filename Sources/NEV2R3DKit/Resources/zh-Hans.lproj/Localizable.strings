@@ -49,6 +49,14 @@
 "layout.byDate" = "按拍摄日期分文件夹";
 "options.title" = "选项";
 "options.deleteWarning" = "每个文件的副本校验通过后，原文件会被永久删除。开始转换前还会再确认一次。";
+"backup.title" = "同时备份到";
+"backup.choose" = "选择...";
+"backup.remove" = "不再备份";
+"backup.label" = "备份：%@";
+"backup.hint" = "每个文件会同时复制到这里，并单独校验。两份都校验通过后才会删除原文件。";
+"backup.missing" = "备份盘未连接";
+"backup.sameVolume" = "备份和输出在同一个磁盘上，这个磁盘坏了备份也会一起丢。";
+"backup.sameVolumeShort" = "与输出同一磁盘";
 
 "action.start" = "开始转换";
 "action.cancel" = "取消";
@@ -81,6 +89,8 @@
 "progress.format" = "%d/%d";
 "progress.copying" = "复制中 %d%%";
 "progress.verifying" = "校验中 %d%%";
+"progress.backingUp" = "备份中 %d%%";
+"progress.verifyingBackup" = "校验备份 %d%%";
 "progress.speed" = "%@/秒";
 "progress.remaining" = "剩余约 %@";
 "storage.unavailable" = "需要：%@ · 无法读取可用空间";
@@ -97,6 +107,7 @@
 "error.deleteOriginalFailed" = "删除原文件 %@ 失败：%@";
 "error.discardExistingFailed" = "无法把已有的 %@ 移到废纸篓：%@";
 "error.copyFailed" = "复制失败：%@";
+"error.backup" = "备份：%@";
 
 "notification.title" = "转换完成";
 "notification.body" = "已成功转换 %d 个文件";

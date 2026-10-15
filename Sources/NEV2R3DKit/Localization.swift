@@ -94,6 +94,15 @@ package enum LocalizationKey: String, CaseIterable {
     case optionsTitle = "options.title"
     case optionsDeleteWarning = "options.deleteWarning"
 
+    case backupTitle = "backup.title"
+    case backupChoose = "backup.choose"
+    case backupRemove = "backup.remove"
+    case backupLabel = "backup.label"
+    case backupHint = "backup.hint"
+    case backupMissing = "backup.missing"
+    case backupSameVolume = "backup.sameVolume"
+    case backupSameVolumeShort = "backup.sameVolumeShort"
+
     case actionStart = "action.start"
     case actionCancel = "action.cancel"
     case actionRevealInFinder = "action.revealInFinder"
@@ -125,6 +134,8 @@ package enum LocalizationKey: String, CaseIterable {
     case progressFormat = "progress.format"
     case progressCopying = "progress.copying"
     case progressVerifying = "progress.verifying"
+    case progressBackingUp = "progress.backingUp"
+    case progressVerifyingBackup = "progress.verifyingBackup"
     case progressSpeed = "progress.speed"
     case progressRemaining = "progress.remaining"
     case storageUnavailable = "storage.unavailable"
@@ -141,6 +152,7 @@ package enum LocalizationKey: String, CaseIterable {
     case errorDeleteOriginalFailed = "error.deleteOriginalFailed"
     case errorDiscardExistingFailed = "error.discardExistingFailed"
     case errorCopyFailed = "error.copyFailed"
+    case errorBackup = "error.backup"
 
     case notificationTitle = "notification.title"
     case notificationBody = "notification.body"

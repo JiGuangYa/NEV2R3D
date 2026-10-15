@@ -55,6 +55,13 @@ public struct MainView: View {
             CompletionNotifier.requestAuthorization()
             cardMonitor.start()
         }
+        // Connecting or ejecting a drive can bring the output or backup back, or take it away.
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
+            controller.refreshStoragePreflight()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in
+            controller.refreshStoragePreflight()
+        }
     }
 
     @ViewBuilder

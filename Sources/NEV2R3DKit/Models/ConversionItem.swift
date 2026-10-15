@@ -14,6 +14,9 @@ public struct ConversionItem: Identifiable, Sendable {
     /// SHA-256 of the verified output, recorded in the manifest.
     public var sha256: String?
     package var hasOutputConflict = false
+    /// How `outputURL` was derived, so the same file can be placed in the backup folder.
+    package private(set) var layout: OutputLayout
+    package private(set) var duplicateIndex = 1
 
     public init(
         sourceURL: URL,
@@ -31,6 +34,7 @@ public struct ConversionItem: Identifiable, Sendable {
         self.volumeName = volumeName
         self.volumeURL = volumeURL?.standardizedFileURL
         self.captureDate = captureDate
+        self.layout = layout
         self.outputURL = Self.makeOutputURL(
             sourceURL: self.sourceURL,
             outputDirectory: outputDirectory,
@@ -51,9 +55,16 @@ public struct ConversionItem: Identifiable, Sendable {
         duplicateIndex: Int = 1,
         layout: OutputLayout = .preserveStructure
     ) {
-        outputURL = Self.makeOutputURL(
+        self.layout = layout
+        self.duplicateIndex = duplicateIndex
+        outputURL = outputURL(in: outputDirectory)
+    }
+
+    /// Where this file goes below another root, such as the backup folder.
+    package func outputURL(in directory: URL) -> URL {
+        Self.makeOutputURL(
             sourceURL: sourceURL,
-            outputDirectory: outputDirectory,
+            outputDirectory: directory,
             sourceRootURL: sourceRootURL,
             volumeName: volumeName,
             captureDate: captureDate,

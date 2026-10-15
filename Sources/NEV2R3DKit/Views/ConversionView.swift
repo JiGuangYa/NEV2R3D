@@ -244,6 +244,11 @@ private struct ConversionBar: View {
                     destinationButton
                         .glassEffectID("status", in: glassNamespace)
 
+                    if controller.backupDirectory != nil {
+                        backupButton
+                            .glassEffectID("backup", in: glassNamespace)
+                    }
+
                     Spacer(minLength: 0)
 
                     optionsButton
@@ -276,8 +281,8 @@ private struct ConversionBar: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
 
-                    if let storage = storageText {
-                        Text(verbatim: storage)
+                    if let preflight = controller.storagePreflight {
+                        Text(verbatim: Self.storageText(for: preflight))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(controller.storagePreflight?.hasEnoughSpace == false ? Color.red : Color.secondary)
                             .lineLimit(1)
@@ -310,6 +315,76 @@ private struct ConversionBar: View {
                 .font(.title2)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private var backupButton: some View {
+        Button {
+            BackupFolderPicker.choose(for: controller)
+        } label: {
+            HStack(spacing: 8) {
+                backupIcon
+                    .frame(width: 24, height: 24)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: L10n.string(.backupLabel, backupTitle))
+                        .font(.callout.weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+
+                    Text(verbatim: backupStatusText)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(backupStatusColor)
+                        .lineLimit(1)
+
+                    if let preflight = controller.backupPreflight, preflight.usedFraction != nil {
+                        CapacityBar(preflight: preflight)
+                            .frame(width: 120, height: 4)
+                    }
+                }
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
+            .frame(maxWidth: 250, alignment: .leading)
+        }
+        .buttonStyle(.glass)
+        .controlSize(.large)
+        .help(controller.backupDirectory?.path(percentEncoded: false) ?? "")
+        .accessibilityLabel(Text(verbatim: "\(L10n.string(.backupLabel, backupTitle)) \(backupStatusText)"))
+    }
+
+    @ViewBuilder
+    private var backupIcon: some View {
+        if controller.isBackupMissing {
+            Image(systemName: "externaldrive.badge.exclamationmark")
+                .font(.title3)
+                .foregroundStyle(.red)
+        } else if let path = controller.backupDirectory?.path(percentEncoded: false) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: path))
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+        }
+    }
+
+    private var backupTitle: String {
+        controller.backupDirectory.map { FileManager.default.displayName(atPath: $0.path(percentEncoded: false)) } ?? ""
+    }
+
+    private var backupStatusText: String {
+        if controller.isBackupMissing {
+            return L10n.string(.backupMissing)
+        }
+        guard let preflight = controller.backupPreflight else {
+            return controller.backupSharesOutputVolume ? L10n.string(.backupSameVolumeShort) : ""
+        }
+        let text = Self.storageText(for: preflight)
+        return controller.backupSharesOutputVolume ? "\(text) · \(L10n.string(.backupSameVolumeShort))" : text
+    }
+
+    private var backupStatusColor: Color {
+        if controller.isBackupMissing || controller.backupPreflight?.hasEnoughSpace == false {
+            return .red
+        }
+        return controller.backupSharesOutputVolume ? .orange : .secondary
     }
 
     private var optionsButton: some View {
@@ -392,8 +467,7 @@ private struct ConversionBar: View {
         return FileManager.default.displayName(atPath: url.path(percentEncoded: false))
     }
 
-    private var storageText: String? {
-        guard let preflight = controller.storagePreflight else { return nil }
+    private static func storageText(for preflight: StoragePreflight) -> String {
         let formatter = FileListView.sizeFormatter
         let required = formatter.string(fromByteCount: preflight.requiredBytes)
         guard let available = preflight.availableBytes else {
@@ -407,9 +481,11 @@ private struct ConversionBar: View {
         let percent = Int((progress.currentPhaseFraction * 100).rounded(.down))
         switch progress.currentPhase {
         case .copying:
-            return "\(progress.currentFileName) · \(L10n.string(.progressCopying, percent))"
+            let key: LocalizationKey = progress.isBackingUp ? .progressBackingUp : .progressCopying
+            return "\(progress.currentFileName) · \(L10n.string(key, percent))"
         case .verifying:
-            return "\(progress.currentFileName) · \(L10n.string(.progressVerifying, percent))"
+            let key: LocalizationKey = progress.isBackingUp ? .progressVerifyingBackup : .progressVerifying
+            return "\(progress.currentFileName) · \(L10n.string(key, percent))"
         case nil:
             return progress.currentFileName
         }
@@ -490,6 +566,46 @@ private struct ConversionOptionsPanel: View {
 
             Divider()
 
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Text(verbatim: L10n.string(.backupTitle))
+                    Spacer(minLength: 12)
+                    if let backupDirectory = controller.backupDirectory {
+                        Button {
+                            BackupFolderPicker.choose(for: controller)
+                        } label: {
+                            Text(verbatim: FileManager.default.displayName(atPath: backupDirectory.path(percentEncoded: false)))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        .controlSize(.small)
+                        .help(backupDirectory.path(percentEncoded: false))
+
+                        Button {
+                            controller.updateBackupDirectory(nil)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .help(L10n.string(.backupRemove))
+                        .accessibilityLabel(L10n.string(.backupRemove))
+                    } else {
+                        Button(L10n.string(.backupChoose)) {
+                            BackupFolderPicker.choose(for: controller)
+                        }
+                        .controlSize(.small)
+                    }
+                }
+
+                Text(verbatim: backupCaption)
+                    .font(.caption)
+                    .foregroundStyle(backupCaptionColor)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Divider()
+
             VStack(alignment: .leading, spacing: 10) {
                 optionRow(L10n.string(.cardPrompt), isOn: $cardMonitor.isEnabled)
 
@@ -553,6 +669,20 @@ private struct ConversionOptionsPanel: View {
         .disabled(controller.isConverting)
         .padding(18)
         .frame(width: 340)
+    }
+
+    private var backupCaption: String {
+        if controller.isBackupMissing {
+            return L10n.string(.backupMissing)
+        }
+        return L10n.string(controller.backupSharesOutputVolume ? .backupSameVolume : .backupHint)
+    }
+
+    private var backupCaptionColor: Color {
+        if controller.isBackupMissing {
+            return .red
+        }
+        return controller.backupSharesOutputVolume ? .orange : .secondary
     }
 
     /// Where the first file will go under the chosen layout, relative to the output folder.
@@ -758,6 +888,12 @@ private struct BatchSummaryBanner: View {
             parts.append(L10n.string(.summaryFailed, summary.failed))
         }
         parts.append(FileListView.sizeFormatter.string(fromByteCount: summary.convertedBytes))
+        if let backupDirectory = summary.backupDirectory {
+            parts.append(L10n.string(
+                .backupLabel,
+                FileManager.default.displayName(atPath: backupDirectory.path(percentEncoded: false))
+            ))
+        }
         if let duration = Self.durationFormatter.string(from: max(summary.duration, 1)) {
             parts.append(L10n.string(.summaryDuration, duration))
         }
@@ -771,4 +907,13 @@ private struct BatchSummaryBanner: View {
         formatter.maximumUnitCount = 2
         return formatter
     }()
+}
+
+@MainActor
+private enum BackupFolderPicker {
+    static func choose(for controller: ConversionController) {
+        if let url = FilePanels.chooseOutputDirectory() {
+            controller.updateBackupDirectory(url)
+        }
+    }
 }

@@ -199,9 +199,9 @@ private struct StatusCell: View {
         let percent = Int(((progress?.currentPhaseFraction ?? 0) * 100).rounded(.down))
         switch progress?.currentPhase {
         case .verifying:
-            return L10n.string(.progressVerifying, percent)
+            return L10n.string(progress?.isBackingUp == true ? .progressVerifyingBackup : .progressVerifying, percent)
         case .copying, nil:
-            return L10n.string(.progressCopying, percent)
+            return L10n.string(progress?.isBackingUp == true ? .progressBackingUp : .progressCopying, percent)
         }
     }
 

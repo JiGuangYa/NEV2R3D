@@ -776,6 +776,134 @@ final class ConversionTests: XCTestCase {
         XCTAssertEqual(controller.storagePreflight?.requiredBytes, cloning ? 0 : 4096)
     }
 
+    // MARK: - Backup
+
+    @MainActor
+    func testBackupGetsItsOwnVerifiedCopyInTheSameLayout() async throws {
+        let first = randomData(count: 64 * 1024)
+        let second = randomData(count: 32 * 1024)
+        try write(first, to: root.appendingPathComponent("Card/DCIM/100NIKON/DSC_0001.NEV"))
+        try write(second, to: root.appendingPathComponent("Card/DCIM/100NIKON/DSC_0002.NEV"))
+        try FileManager.default.createDirectory(at: backupDirectory, withIntermediateDirectories: true)
+        let controller = try makeController()
+        controller.updateBackupDirectory(backupDirectory)
+        await controller.addFiles(urls: [root.appendingPathComponent("Card/DCIM")])
+
+        await controller.startConversion()
+
+        XCTAssertEqual(controller.items.map(\.status), [.verified, .verified])
+        for (name, data) in [("DSC_0001.R3D", first), ("DSC_0002.R3D", second)] {
+            XCTAssertEqual(try Data(contentsOf: outputDirectory.appendingPathComponent("DCIM/100NIKON/\(name)")), data)
+            XCTAssertEqual(try Data(contentsOf: backupDirectory.appendingPathComponent("DCIM/100NIKON/\(name)")), data)
+        }
+        let backupManifest = try manifestLines(in: backupDirectory)
+        XCTAssertEqual(backupManifest.count, 3)
+        XCTAssertTrue(try XCTUnwrap(backupManifest.last).hasSuffix(",\(sha256Hex(second))"))
+        XCTAssertEqual(controller.lastBatchSummary?.backupDirectory?.path, backupDirectory.path)
+
+        let progress = try XCTUnwrap(controller.progress)
+        XCTAssertEqual(progress.totalBytes, Int64(2 * (first.count + second.count)))
+        XCTAssertEqual(progress.processedBytes, progress.totalBytes)
+        XCTAssertEqual(progress.fractionCompleted, 1)
+    }
+
+    func testBackupPathFollowsTheOutputLayoutAndName() {
+        let card = URL(fileURLWithPath: "/Volumes/NIKON Z 6III")
+        // A "/private" output folder: standardizing drops that prefix only from paths that exist,
+        // so the backup path must not be worked out by comparing path strings.
+        let output = URL(fileURLWithPath: "/private/tmp/Output")
+        let backup = URL(fileURLWithPath: "/Volumes/Backup SSD/NEV")
+        var item = ConversionItem(
+            sourceURL: card.appendingPathComponent("DCIM/100NIKON/DSC_0001.NEV"),
+            outputDirectory: output,
+            sourceRootURL: card,
+            volumeName: "NIKON Z 6III"
+        )
+        XCTAssertEqual(item.outputURL(in: backup).path, "/Volumes/Backup SSD/NEV/DCIM/100NIKON/DSC_0001.R3D")
+
+        item.updateOutputDirectory(output, duplicateIndex: 2, layout: .byCard)
+        XCTAssertEqual(item.outputURL(in: backup).path, "/Volumes/Backup SSD/NEV/NIKON Z 6III/DSC_0001-2.R3D")
+    }
+
+    @MainActor
+    func testFailedBackupKeepsTheOriginalUntilOnlyTheBackupIsReplaced() async throws {
+        let source = root.appendingPathComponent("A/DSC_0001.NEV")
+        let data = randomData(count: 64 * 1024)
+        try write(data, to: source)
+        let staleBackup = randomData(count: 1000)
+        try write(staleBackup, to: backupDirectory.appendingPathComponent("A/DSC_0001.R3D"))
+        let trash = root.appendingPathComponent("Trash")
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+        let controller = try makeController()
+        controller.discardExistingOutput = { url in
+            try FileManager.default.moveItem(at: url, to: trash.appendingPathComponent(UUID().uuidString))
+        }
+        controller.updateBackupDirectory(backupDirectory)
+        controller.deleteOriginalAfterConversion = true
+        await controller.addFiles(urls: [root.appendingPathComponent("A")])
+
+        await controller.startConversion()
+
+        let failed = try XCTUnwrap(controller.items.first)
+        XCTAssertEqual(failed.status, .failed)
+        XCTAssertTrue(failed.hasOutputConflict)
+        XCTAssertEqual(failed.errorMessage?.hasPrefix(L10n.string(.errorBackup, "")), true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+        XCTAssertEqual(try Data(contentsOf: outputDirectory.appendingPathComponent("A/DSC_0001.R3D")), data)
+        XCTAssertEqual(try Data(contentsOf: backupDirectory.appendingPathComponent("A/DSC_0001.R3D")), staleBackup)
+
+        await controller.overwriteExistingOutput(of: failed)
+
+        XCTAssertEqual(controller.items.first?.status, .verified)
+        XCTAssertEqual(try Data(contentsOf: backupDirectory.appendingPathComponent("A/DSC_0001.R3D")), data)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: source.path))
+        // The output already matched, so only the stale backup went to the Trash.
+        let trashed = try FileManager.default.contentsOfDirectory(at: trash, includingPropertiesForKeys: nil)
+        XCTAssertEqual(try trashed.map { try Data(contentsOf: $0) }, [staleBackup])
+    }
+
+    @MainActor
+    func testMissingBackupDriveBlocksStartingUntilRemoved() async throws {
+        let unmounted = "/Volumes/NEV2R3D-Missing-\(UUID().uuidString)/Backup"
+        defaults.set(unmounted, forKey: "backupDirectoryPath")
+        try write(randomData(count: 1024), to: root.appendingPathComponent("A/DSC_0001.NEV"))
+        let controller = try makeController()
+        await controller.addFiles(urls: [root.appendingPathComponent("A")])
+
+        XCTAssertEqual(controller.backupDirectory?.path, unmounted)
+        XCTAssertTrue(controller.isBackupMissing)
+        XCTAssertFalse(controller.canStart)
+
+        await controller.startConversion()
+        XCTAssertEqual(controller.items.first?.status, .pending)
+
+        controller.updateBackupDirectory(nil)
+        XCTAssertTrue(controller.canStart)
+        XCTAssertNil(defaults.string(forKey: "backupDirectoryPath"))
+    }
+
+    @MainActor
+    func testBackupIsRememberedAndIgnoredWhenItIsTheOutputFolder() async throws {
+        try write(randomData(count: 4096), to: root.appendingPathComponent("A/DSC_0001.NEV"))
+        try FileManager.default.createDirectory(at: backupDirectory, withIntermediateDirectories: true)
+        let first = try makeController()
+        first.updateBackupDirectory(backupDirectory)
+        XCTAssertNotNil(first.backupPreflight)
+        XCTAssertTrue(first.backupSharesOutputVolume)
+
+        let controller = try makeController()
+        XCTAssertEqual(controller.backupDirectory?.path, backupDirectory.path)
+        controller.updateBackupDirectory(outputDirectory)
+        await controller.addFiles(urls: [root.appendingPathComponent("A")])
+        XCTAssertNil(controller.backupPreflight)
+
+        await controller.startConversion()
+
+        XCTAssertEqual(controller.items.first?.status, .verified)
+        XCTAssertNil(controller.lastBatchSummary?.backupDirectory)
+        XCTAssertEqual(try manifestLines().count, 2)
+    }
+
     // MARK: - Memory cards
 
     func testCardInspectorCountsNEVClipsUnderDCIM() throws {
@@ -801,8 +929,12 @@ final class ConversionTests: XCTestCase {
     }
 
     private func manifestLines() throws -> [String] {
+        try manifestLines(in: outputDirectory)
+    }
+
+    private func manifestLines(in directory: URL) throws -> [String] {
         let text = try String(
-            contentsOf: outputDirectory.appendingPathComponent(ConversionManifestWriter.fileName),
+            contentsOf: directory.appendingPathComponent(ConversionManifestWriter.fileName),
             encoding: .utf8
         )
         return text.split(separator: "\n").map(String.init)
@@ -810,6 +942,10 @@ final class ConversionTests: XCTestCase {
 
     private var outputDirectory: URL {
         root.appendingPathComponent("Output")
+    }
+
+    private var backupDirectory: URL {
+        root.appendingPathComponent("Backup")
     }
 
     @MainActor

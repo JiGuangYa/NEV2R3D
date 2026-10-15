@@ -11,14 +11,36 @@ public struct ConversionManifestEntry: Sendable {
     public let sha256: String?
 
     public init(item: ConversionItem, batchID: UUID, timestamp: Date = Date()) {
+        self.init(
+            sourceURL: item.sourceURL,
+            outputURL: item.outputURL,
+            status: item.status,
+            fileSize: item.fileSize,
+            message: item.errorMessage,
+            sha256: item.sha256,
+            batchID: batchID,
+            timestamp: timestamp
+        )
+    }
+
+    public init(
+        sourceURL: URL,
+        outputURL: URL,
+        status: ConversionStatus,
+        fileSize: Int64,
+        message: String?,
+        sha256: String?,
+        batchID: UUID,
+        timestamp: Date = Date()
+    ) {
         self.timestamp = timestamp
         self.batchID = batchID
-        self.sourcePath = item.sourceURL.path
-        self.outputPath = item.outputURL.path
-        self.status = item.status
-        self.fileSize = item.fileSize
-        self.message = item.errorMessage
-        self.sha256 = item.sha256
+        self.sourcePath = sourceURL.path
+        self.outputPath = outputURL.path
+        self.status = status
+        self.fileSize = fileSize
+        self.message = message
+        self.sha256 = sha256
     }
 }
 
