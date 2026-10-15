@@ -4,18 +4,25 @@ public struct ScannedFile: Sendable {
     public let url: URL
     public let sourceRootURL: URL?
     public let fileSize: Int64?
+    public let volumeName: String?
+    public let creationDate: Date?
 
-    public init(url: URL, sourceRootURL: URL?, fileSize: Int64? = nil) {
+    public init(
+        url: URL,
+        sourceRootURL: URL?,
+        fileSize: Int64? = nil,
+        volumeName: String? = nil,
+        creationDate: Date? = nil
+    ) {
         self.url = url
         self.sourceRootURL = sourceRootURL
         self.fileSize = fileSize
+        self.volumeName = volumeName
+        self.creationDate = creationDate
     }
 }
 
 public enum FileScanner {
-    public static func scan(urls: [URL]) -> [URL] {
-        scanFiles(urls: urls).map(\.url)
-    }
 
     public static func scanFiles(urls: [URL]) -> [ScannedFile] {
         var scannedFiles: [ScannedFile] = []
@@ -31,7 +38,7 @@ public enum FileScanner {
                 let sourceRootURL = standardizedURL.deletingLastPathComponent()
                 guard let enumerator = fm.enumerator(
                     at: standardizedURL,
-                    includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .fileSizeKey],
+                    includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .fileSizeKey, .creationDateKey],
                     options: [.skipsHiddenFiles]
                 ) else { continue }
 
@@ -53,8 +60,14 @@ public enum FileScanner {
     private static func append(_ url: URL, sourceRootURL: URL?, to results: inout [ScannedFile], seenPaths: inout Set<String>) {
         let standardizedURL = url.standardizedFileURL
         guard seenPaths.insert(standardizedURL.path).inserted else { return }
-        let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
-        results.append(ScannedFile(url: standardizedURL, sourceRootURL: sourceRootURL, fileSize: fileSize))
+        let values = try? url.resourceValues(forKeys: [.fileSizeKey, .volumeLocalizedNameKey, .creationDateKey])
+        results.append(ScannedFile(
+            url: standardizedURL,
+            sourceRootURL: sourceRootURL,
+            fileSize: values?.fileSize.map(Int64.init),
+            volumeName: values?.volumeLocalizedName,
+            creationDate: values?.creationDate
+        ))
     }
 
     private static func isAcceptedFile(_ url: URL) -> Bool {

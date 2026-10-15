@@ -8,6 +8,7 @@ public struct ConversionManifestEntry: Sendable {
     public let status: ConversionStatus
     public let fileSize: Int64
     public let message: String?
+    public let sha256: String?
 
     public init(item: ConversionItem, batchID: UUID, timestamp: Date = Date()) {
         self.timestamp = timestamp
@@ -17,6 +18,7 @@ public struct ConversionManifestEntry: Sendable {
         self.status = item.status
         self.fileSize = item.fileSize
         self.message = item.errorMessage
+        self.sha256 = item.sha256
     }
 }
 
@@ -34,6 +36,7 @@ public enum ConversionManifestWriter {
         let data = Data(content.utf8)
 
         if fm.fileExists(atPath: manifestURL.path) {
+            try upgradeHeaderIfNeeded(at: manifestURL)
             let handle = try FileHandle(forWritingTo: manifestURL)
             defer {
                 try? handle.close()
@@ -54,8 +57,19 @@ public enum ConversionManifestWriter {
         "output_path",
         "status",
         "file_size_bytes",
-        "message"
+        "message",
+        "sha256"
     ].joined(separator: ",")
+
+    /// Manifests written before the checksum column existed keep their rows; only the header
+    /// gains the new column name so later rows line up.
+    private static func upgradeHeaderIfNeeded(at url: URL) throws {
+        let contents = try String(contentsOf: url, encoding: .utf8)
+        guard let newline = contents.firstIndex(of: "\n") else { return }
+        let firstLine = contents[..<newline]
+        guard firstLine != header, header.hasPrefix(firstLine) else { return }
+        try (header + contents[newline...]).write(to: url, atomically: true, encoding: .utf8)
+    }
 
     private static func csvRow(for entry: ConversionManifestEntry) -> String {
         [
@@ -65,7 +79,8 @@ public enum ConversionManifestWriter {
             csvField(entry.outputPath),
             csvField(entry.status.rawValue),
             String(entry.fileSize),
-            csvField(entry.message ?? "")
+            csvField(entry.message ?? ""),
+            entry.sha256 ?? ""
         ].joined(separator: ",")
     }
 

@@ -1,3 +1,4 @@
+import CryptoKit
 import os
 import XCTest
 @testable import NEV2R3DKit
@@ -170,7 +171,7 @@ final class ConversionTests: XCTestCase {
 
         let result = try FileConverter.convert(source: source, outputURL: output, outputRootDirectory: outputDirectory)
 
-        XCTAssertEqual(try Data(contentsOf: result), data)
+        XCTAssertEqual(try Data(contentsOf: result.url), data)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: outputDirectory.path), ["DSC_0001.R3D"])
     }
 
@@ -623,7 +624,138 @@ final class ConversionTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: trash.appendingPathComponent("DSC_0001.R3D")), oldData)
     }
 
+    // MARK: - Checksums
+
+    func testVerifiedConversionRecordsTheContentChecksum() throws {
+        let source = root.appendingPathComponent("DSC_0001.NEV")
+        let data = randomData(count: 3 * 1024 * 1024)
+        try write(data, to: source)
+        let expected = sha256Hex(data)
+
+        let cloned = try FileConverter.convert(
+            source: source,
+            outputURL: outputDirectory.appendingPathComponent("DSC_0001.R3D"),
+            outputRootDirectory: outputDirectory
+        )
+        XCTAssertEqual(cloned.sha256, expected)
+
+        let unverified = try FileConverter.convert(
+            source: source,
+            outputURL: outputDirectory.appendingPathComponent("unverified.R3D"),
+            outputRootDirectory: outputDirectory,
+            verify: false
+        )
+        XCTAssertNil(unverified.sha256)
+
+        let copy = root.appendingPathComponent("copy.R3D")
+        try write(data, to: copy)
+        XCTAssertEqual(try FileConverter.verifyCopiedFile(source: source, output: copy), expected)
+        XCTAssertNil(try FileConverter.verifyCopiedFile(source: source, output: copy, compareContents: false))
+    }
+
+    @MainActor
+    func testManifestRecordsChecksums() async throws {
+        let source = root.appendingPathComponent("A/DSC_0001.NEV")
+        let data = randomData(count: 64 * 1024)
+        try write(data, to: source)
+        let controller = try makeController()
+        await controller.addFiles(urls: [source])
+
+        await controller.startConversion()
+
+        XCTAssertEqual(controller.items.first?.sha256, sha256Hex(data))
+        let lines = try manifestLines()
+        XCTAssertTrue(try XCTUnwrap(lines.first).hasSuffix(",message,sha256"))
+        XCTAssertTrue(try XCTUnwrap(lines.last).hasSuffix(",\(sha256Hex(data))"))
+    }
+
+    func testOldManifestGainsTheChecksumColumn() throws {
+        let manifest = outputDirectory.appendingPathComponent(ConversionManifestWriter.fileName)
+        let oldRow = "\"2026-01-01T00:00:00.000Z\",\"id\",\"/a.NEV\",\"/a.R3D\",\"verified\",10,\"\""
+        try "timestamp,batch_id,source_path,output_path,status,file_size_bytes,message\n\(oldRow)\n"
+            .write(to: manifest, atomically: true, encoding: .utf8)
+        var item = ConversionItem(sourceURL: root.appendingPathComponent("b.NEV"), outputDirectory: outputDirectory)
+        item.sha256 = String(repeating: "ab", count: 32)
+
+        _ = try ConversionManifestWriter.append(entries: [ConversionManifestEntry(item: item, batchID: UUID())], outputDirectory: outputDirectory)
+
+        let lines = try manifestLines()
+        XCTAssertEqual(lines.count, 3)
+        XCTAssertEqual(lines[0], "timestamp,batch_id,source_path,output_path,status,file_size_bytes,message,sha256")
+        XCTAssertEqual(lines[1], oldRow)
+        XCTAssertTrue(lines[2].hasSuffix(",\(String(repeating: "ab", count: 32))"))
+    }
+
+    // MARK: - Output layout
+
+    func testOutputLayouts() throws {
+        let date = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 10, day: 15, hour: 12)))
+        var item = ConversionItem(
+            sourceURL: URL(fileURLWithPath: "/Volumes/NIKON Z 6III/DCIM/100NIKON/DSC_0001.NEV"),
+            outputDirectory: outputDirectory,
+            sourceRootURL: URL(fileURLWithPath: "/Volumes/NIKON Z 6III"),
+            volumeName: "NIKON Z 6III",
+            captureDate: date
+        )
+
+        let expected: [(OutputLayout, String)] = [
+            (.preserveStructure, "DCIM/100NIKON/DSC_0001.R3D"),
+            (.flat, "DSC_0001.R3D"),
+            (.byCard, "NIKON Z 6III/DSC_0001.R3D"),
+            (.byDate, "2026-10-15/DSC_0001-2.R3D")
+        ]
+        for (layout, path) in expected {
+            item.updateOutputDirectory(outputDirectory, duplicateIndex: layout == .byDate ? 2 : 1, layout: layout)
+            XCTAssertEqual(relativeOutputPath(item.outputURL), path, "\(layout)")
+        }
+    }
+
+    @MainActor
+    func testChangingLayoutReassignsPendingOutputsAndIsRemembered() async throws {
+        let source = root.appendingPathComponent("A/DSC_0001.NEV")
+        try write(randomData(count: 16), to: source)
+        let controller = try makeController()
+        await controller.addFiles(urls: [root.appendingPathComponent("A")])
+        XCTAssertEqual(controller.items.map { relativeOutputPath($0.outputURL) }, ["A/DSC_0001.R3D"])
+
+        controller.outputLayout = .byDate
+
+        let day = ConversionItem.dayFolderName(for: try XCTUnwrap(controller.items.first?.captureDate))
+        XCTAssertEqual(controller.items.map { relativeOutputPath($0.outputURL) }, ["\(day)/DSC_0001.R3D"])
+        XCTAssertEqual(ConversionController(defaults: defaults).outputLayout, .byDate)
+    }
+
+    // MARK: - Memory cards
+
+    func testCardInspectorCountsNEVClipsUnderDCIM() throws {
+        let card = root.appendingPathComponent("Card")
+        try write(randomData(count: 1000), to: card.appendingPathComponent("DCIM/100NIKON/DSC_0001.NEV"))
+        try write(randomData(count: 500), to: card.appendingPathComponent("DCIM/100NIKON/DSC_0002.nev"))
+        try write(randomData(count: 300), to: card.appendingPathComponent("DCIM/100NIKON/DSC_0003.NEF"))
+
+        let detected = try XCTUnwrap(CardInspector.inspect(volumeURL: card))
+        XCTAssertEqual(detected.clipCount, 2)
+        XCTAssertEqual(detected.totalBytes, 1500)
+
+        let photosOnly = root.appendingPathComponent("Photos")
+        try write(randomData(count: 10), to: photosOnly.appendingPathComponent("DCIM/100NIKON/DSC_0004.NEF"))
+        XCTAssertNil(CardInspector.inspect(volumeURL: photosOnly))
+        XCTAssertNil(CardInspector.inspect(volumeURL: root.appendingPathComponent("A")))
+    }
+
     // MARK: - Helpers
+
+    private func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func manifestLines() throws -> [String] {
+        let text = try String(
+            contentsOf: outputDirectory.appendingPathComponent(ConversionManifestWriter.fileName),
+            encoding: .utf8
+        )
+        return text.split(separator: "\n").map(String.init)
+    }
 
     private var outputDirectory: URL {
         root.appendingPathComponent("Output")

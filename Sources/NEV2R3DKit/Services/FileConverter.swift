@@ -1,5 +1,12 @@
+import CryptoKit
 import Darwin
 import Foundation
+
+public struct ConvertedFile: Sendable {
+    public let url: URL
+    /// SHA-256 of the copied contents, present when the copy was verified.
+    public let sha256: String?
+}
 
 public enum FileConverter {
     public typealias ProgressHandler = @Sendable (ConversionPhase, Int64) -> Void
@@ -42,32 +49,12 @@ public enum FileConverter {
     package static let partialFileSuffix = "nev2r3d-partial"
     private static let comparisonChunkSize = 8 * 1024 * 1024
 
-    public static func convert(source: URL, outputDirectory: URL, verify: Bool = true) throws -> URL {
-        let fm = FileManager.default
-
-        guard fm.fileExists(atPath: source.path) else {
-            throw ConversionError.sourceNotFound(source)
-        }
-
-        var isDirectory: ObjCBool = false
-        guard fm.fileExists(atPath: outputDirectory.path, isDirectory: &isDirectory),
-              isDirectory.boolValue,
-              fm.isWritableFile(atPath: outputDirectory.path)
-        else {
-            throw ConversionError.outputDirectoryNotWritable(outputDirectory)
-        }
-
-        let outputURL = outputDirectory
-            .appendingPathComponent(source.deletingPathExtension().lastPathComponent)
-            .appendingPathExtension("R3D")
-
-        return try convert(source: source, outputURL: outputURL, outputRootDirectory: outputDirectory, verify: verify)
-    }
-
     /// Copies through a hidden partial file that is only renamed to `outputURL` once it is
     /// complete, synced and verified, so a failed or interrupted copy never sits under the
     /// final name where a later "skip existing" run would trust it. With `overwrite`, an existing
     /// output is handed to `discardExisting` only after the new copy has passed verification.
+    /// Verifying also yields the contents' SHA-256: hashed during the byte comparison, or by
+    /// reading the source once when the copy was a clone and needed no comparison.
     public static func convert(
         source: URL,
         outputURL: URL,
@@ -76,7 +63,7 @@ public enum FileConverter {
         overwrite: Bool = false,
         discardExisting: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) },
         progress: ProgressHandler? = nil
-    ) throws -> URL {
+    ) throws -> ConvertedFile {
         let fm = FileManager.default
         let sourceURL = source.standardizedFileURL
         let destinationURL = outputURL.standardizedFileURL
@@ -103,19 +90,23 @@ public enum FileConverter {
 
         let partialURL = partialURL(for: destinationURL)
         try? fm.removeItem(at: partialURL)
+        var checksum: String?
 
         do {
             let wasCloned = try copyFile(from: sourceURL.resolvingSymlinksInPath(), to: partialURL, progress: progress)
             try synchronize(partialURL)
 
             if verify {
-                try compare(
+                checksum = try compare(
                     source: sourceURL,
                     candidate: partialURL,
                     reportedOutput: destinationURL,
                     compareContents: !wasCloned,
                     progress: progress
                 )
+                if wasCloned {
+                    checksum = try sha256(of: sourceURL, progress: progress)
+                }
             }
 
             if overwrite && fm.fileExists(atPath: destinationURL.path) {
@@ -139,7 +130,7 @@ public enum FileConverter {
             throw error
         }
 
-        return destinationURL
+        return ConvertedFile(url: destinationURL, sha256: checksum)
     }
 
     public static func deleteOriginal(source: URL) throws {
@@ -157,14 +148,16 @@ public enum FileConverter {
         }
     }
 
+    /// Returns the contents' SHA-256 when they were compared.
+    @discardableResult
     public static func verifyCopiedFile(
         source: URL,
         output: URL,
         compareContents: Bool = true,
         progress: ProgressHandler? = nil
-    ) throws {
+    ) throws -> String? {
         let outputURL = output.standardizedFileURL
-        try compare(
+        return try compare(
             source: source.standardizedFileURL,
             candidate: outputURL,
             reportedOutput: outputURL,
@@ -259,13 +252,35 @@ public enum FileConverter {
         }
     }
 
+    package static func sha256(of url: URL, progress: ProgressHandler? = nil) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer {
+            try? handle.close()
+        }
+        _ = fcntl(handle.fileDescriptor, F_NOCACHE, 1)
+
+        var hasher = SHA256()
+        var hashedBytes: Int64 = 0
+        while true {
+            try Task.checkCancellation()
+            let chunk = try handle.read(upToCount: comparisonChunkSize) ?? Data()
+            if chunk.isEmpty {
+                return hexString(hasher.finalize())
+            }
+            hasher.update(data: chunk)
+            hashedBytes += Int64(chunk.count)
+            progress?(.verifying, hashedBytes)
+        }
+    }
+
+    @discardableResult
     private static func compare(
         source: URL,
         candidate: URL,
         reportedOutput: URL,
         compareContents: Bool,
         progress: ProgressHandler?
-    ) throws {
+    ) throws -> String? {
         let sourceSize = try fileSize(at: source)
         let candidateSize = try fileSize(at: candidate)
 
@@ -278,12 +293,15 @@ public enum FileConverter {
             )
         }
 
-        if compareContents, try !contentsEqual(source, candidate, progress: progress) {
+        guard compareContents else { return nil }
+        guard let digest = try digestIfContentsMatch(source, candidate, progress: progress) else {
             throw ConversionError.contentMismatch(output: reportedOutput)
         }
+        return digest
     }
 
-    private static func contentsEqual(_ first: URL, _ second: URL, progress: ProgressHandler?) throws -> Bool {
+    /// The SHA-256 of the shared contents, or nil as soon as the two files differ.
+    private static func digestIfContentsMatch(_ first: URL, _ second: URL, progress: ProgressHandler?) throws -> String? {
         let firstHandle = try FileHandle(forReadingFrom: first)
         defer {
             try? firstHandle.close()
@@ -297,18 +315,26 @@ public enum FileConverter {
         _ = fcntl(firstHandle.fileDescriptor, F_NOCACHE, 1)
         _ = fcntl(secondHandle.fileDescriptor, F_NOCACHE, 1)
 
+        var hasher = SHA256()
         var comparedBytes: Int64 = 0
         while true {
             try Task.checkCancellation()
             let firstChunk = try firstHandle.read(upToCount: comparisonChunkSize) ?? Data()
             let secondChunk = try secondHandle.read(upToCount: comparisonChunkSize) ?? Data()
 
-            guard firstChunk == secondChunk else { return false }
-            if firstChunk.isEmpty { return true }
+            guard firstChunk == secondChunk else { return nil }
+            if firstChunk.isEmpty {
+                return hexString(hasher.finalize())
+            }
 
+            hasher.update(data: firstChunk)
             comparedBytes += Int64(firstChunk.count)
             progress?(.verifying, comparedBytes)
         }
+    }
+
+    private static func hexString(_ digest: SHA256.Digest) -> String {
+        digest.map { String(format: "%02x", $0) }.joined()
     }
 
     private static func fileSize(at url: URL) throws -> Int64 {

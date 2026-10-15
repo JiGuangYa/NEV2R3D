@@ -19,26 +19,6 @@ public struct VideoPreviewIndex: Sendable {
 public enum VideoPreviewResolver {
     public static func resolvePreviewSource(
         for video: VideoItem,
-        in videos: [VideoItem],
-        temporaryDirectory: URL
-    ) -> VideoPreviewSource {
-        guard video.isConvertibleSource else {
-            return VideoPreviewSource(url: video.url, kind: .original)
-        }
-
-        if let proxyVideo = proxyVideo(for: video, in: videos) {
-            return VideoPreviewSource(url: proxyVideo.url, kind: .proxy)
-        }
-
-        if let r3dURL = makeTemporaryR3DLink(for: video.url, in: temporaryDirectory) {
-            return VideoPreviewSource(url: r3dURL, kind: .temporaryR3D)
-        }
-
-        return VideoPreviewSource(url: video.url, kind: .original)
-    }
-
-    public static func resolvePreviewSource(
-        for video: VideoItem,
         proxyVideo: VideoItem?,
         temporaryDirectory: URL
     ) -> VideoPreviewSource {
@@ -97,46 +77,6 @@ public enum VideoPreviewResolver {
             visibleVideos: visibleVideos,
             proxyVideosBySourcePath: proxyVideosBySourcePath
         )
-    }
-
-    public static func proxyVideo(for video: VideoItem, in videos: [VideoItem]) -> VideoItem? {
-        guard video.isConvertibleSource else { return nil }
-
-        let sourceDirectory = video.url.deletingLastPathComponent().standardizedFileURL
-        let sourceKey = matchingKey(for: video.url)
-
-        return videos
-            .filter { candidate in
-                !candidate.isConvertibleSource
-                    && playableProxyExtensions.contains(candidate.url.pathExtension.lowercased())
-                    && candidate.url.deletingLastPathComponent().standardizedFileURL == sourceDirectory
-            }
-            .map { candidate in
-                (candidate, proxyScore(candidateURL: candidate.url, sourceURL: video.url, sourceKey: sourceKey))
-            }
-            .filter { $0.1 > 0 }
-            .sorted {
-                if $0.1 == $1.1 {
-                    return $0.0.fileSize < $1.0.fileSize
-                }
-                return $0.1 > $1.1
-            }
-            .first?
-            .0
-    }
-
-    public static func isFoldedProxy(_ candidate: VideoItem, in videos: [VideoItem]) -> Bool {
-        guard !candidate.isConvertibleSource,
-              playableProxyExtensions.contains(candidate.url.pathExtension.lowercased())
-        else {
-            return false
-        }
-
-        return videos
-            .filter(\.isConvertibleSource)
-            .contains { source in
-                proxyVideo(for: source, in: videos)?.url == candidate.url
-            }
     }
 
     private static func proxyScore(candidateURL: URL, sourceURL: URL, sourceKey: String) -> Int {

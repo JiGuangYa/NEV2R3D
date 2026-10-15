@@ -53,6 +53,7 @@ NEV2R3D/
 │       ├── Models/
 │       │   ├── ConversionItem.swift
 │       │   ├── ConversionProgress.swift
+│       │   ├── OutputLayout.swift
 │       │   ├── StoragePreflight.swift
 │       │   └── VideoItem.swift
 │       ├── Services/
@@ -73,6 +74,7 @@ NEV2R3D/
 │       │   ├── MediaBrowserView.swift   # media split view and player
 │       │   ├── LUTLibraryView.swift     # LUT toolbar controls, picker, library sheet
 │       │   └── QuitConfirmation.swift
+│       ├── CardMonitor.swift            # memory-card detection, inspection and eject
 │       ├── ConversionController.swift
 │       ├── LUTLibraryController.swift
 │       ├── MediaBrowserController.swift
@@ -96,6 +98,7 @@ struct ConversionItem: Identifiable, Sendable {
     var status: ConversionStatus
     var fileSize: Int64          // bytes, for display and progress
     var errorMessage: String?
+    var sha256: String?          // of the verified output, written to the manifest
 }
 ```
 
@@ -119,11 +122,12 @@ Scans input for .NEV files.
 
 ```swift
 enum FileScanner {
-    /// Given a list of URLs (files or directories), return all .NEV file URLs.
-    /// Directories are scanned recursively.
+    /// Given a list of URLs (files or directories), return every .NEV file with its size,
+    /// volume name and creation date (used by the output layouts).
+    /// Directories are scanned recursively; hidden files are skipped.
     /// Match case-insensitively: .nev, .NEV, .Nev all qualify.
     /// Never accept .NEF — that is Nikon's still-photo RAW, not video.
-    static func scan(urls: [URL]) -> [URL]
+    static func scanFiles(urls: [URL]) -> [ScannedFile]
 }
 ```
 
@@ -133,18 +137,19 @@ Performs the actual file copy + rename.
 
 ```swift
 enum FileConverter {
-    /// Copy sourceURL to outputDirectory, changing extension to .R3D.
-    /// Returns the output URL on success.
+    /// Copy source to outputURL (extension .R3D). Returns the output URL and, when verifying,
+    /// the contents' SHA-256.
     /// Throws if:
     ///   - source file doesn't exist
     ///   - output directory doesn't exist or isn't writable
-    ///   - copy fails (disk full, permissions, etc.)
-    /// Does NOT overwrite — caller checks existence first.
-    static func convert(source: URL, outputDirectory: URL) throws -> URL
+    ///   - copy or verification fails (disk full, permissions, mismatch, cancellation…)
+    /// Never overwrites unless `overwrite` is set (the old file then goes to the Trash).
+    static func convert(source: URL, outputURL: URL, outputRootDirectory: URL, verify: Bool,
+                        overwrite: Bool, progress: ProgressHandler?) throws -> ConvertedFile
 }
 ```
 
-Implementation: `copyfile(3)` with `COPYFILE_CLONE` (instant APFS clone on the same volume, regular copy otherwise) — the file content is identical, only the extension changes. The copy goes to a hidden `.<name>.R3D.nev2r3d-partial` file next to the output, which is fsynced, verified, then renamed, so an interrupted or failed copy never leaves a file under the final `.R3D` name. The copy callback checks `Task.isCancelled`, so cancelling stops a copy mid-file. Verification compares sizes and, unless the copy was a clone, the full contents byte for byte.
+Implementation: `copyfile(3)` with `COPYFILE_CLONE` (instant APFS clone on the same volume, regular copy otherwise) — the file content is identical, only the extension changes. The copy goes to a hidden `.<name>.R3D.nev2r3d-partial` file next to the output, which is fsynced, verified, then renamed, so an interrupted or failed copy never leaves a file under the final `.R3D` name. The copy callback checks `Task.isCancelled`, so cancelling stops a copy mid-file. Verification compares sizes and, unless the copy was a clone, the full contents byte for byte, hashing them with SHA-256 on the way; for a clone the source is read once just for the hash.
 
 ### ConversionController
 
@@ -154,6 +159,7 @@ final class ConversionController: ObservableObject {
     @Published var items: [ConversionItem] = []
     @Published var outputDirectory: URL?          // user-selected output dir
     @Published var skipExisting: Bool = true       // skip if .R3D already exists
+    @Published var outputLayout: OutputLayout      // preserveStructure, flat, byCard, byDate
     @Published var isConverting: Bool = false
     @Published var progress: ConversionProgress?   // current progress info
 
@@ -209,7 +215,15 @@ While converting, a `ProcessInfo` activity keeps the system awake, the window's 
 
 A failed item whose output conflicts (already exists, or differs from the source) offers "Overwrite". The new copy is verified first, then the old output is moved to the Trash, never deleted, since it may be another clip's only copy.
 
-Settings: the output directory, `skipExisting` and `verifyAfterConversion` are stored in `UserDefaults`; `deleteOriginalAfterConversion` always starts off. A remembered output directory that isn't mounted at launch stays in defaults but isn't shown.
+Settings: the output directory, `skipExisting`, `verifyAfterConversion`, `outputLayout` and the card prompt are stored in `UserDefaults`; `deleteOriginalAfterConversion` always starts off. A remembered output directory that isn't mounted at launch stays in defaults but isn't shown.
+
+Output layouts decide the folders below the output directory: `preserveStructure` mirrors the folders below what was added (single files land at the top), `flat` puts everything at the top, `byCard` uses the source volume's name, `byDate` a `yyyy-MM-dd` folder from the file's creation date. Changing the layout recomputes the outputs of items that haven't been converted.
+
+The manifest (`NEV2R3D_manifest.csv` in the output directory) gets one row per processed file, ending with a `sha256` column when the file was verified. A manifest written before that column existed has its header upgraded in place.
+
+`CardMonitor` watches `NSWorkspace` mount/unmount notifications (and checks already-mounted volumes at launch). A removable or ejectable volume with NEV clips under `DCIM` is offered as a card; it can be added in one click and ejected afterwards (not while converting or scanning).
+
+Media previews may hard-link NEV files into `$TMPDIR/NEV2R3DPreview`; that folder is removed at launch and at quit so the links never keep a deleted original's space in use.
 
 ## UI Specification
 
@@ -264,7 +278,7 @@ While converting, the destination capsule morphs into the progress readout and �
 - SwiftUI `Table`, full width. Columns: 文件名 (film icon + name, sortable), 来源 (shortest folder path that tells same-named files apart), 输出 (primary color when renamed), 状态, 大小 (sortable, trailing)
 - 状态 shows a tinted capsule badge: 等待中 (secondary), 已完成 / 已验证 (green), 已存在 (orange), 失败 (red, followed by the error text; full message in the tooltip). An inline `.glass` 覆盖 button follows output conflicts.
 - The row being converted shows its own small progress bar and "复制中 51%" / "校验中 40%" instead of a badge
-- Multiple selection. Delete removes selected pending rows. Context menu: 覆盖 (conflicts), 在 Finder 中显示, 移除 (pending). Double-click reveals in Finder.
+- Multiple selection. Delete removes selected pending rows. Context menu: 覆盖 (conflicts), 在 Finder 中显示, 拷贝 SHA-256 (verified rows, in `shasum` format), 移除 (pending). Double-click reveals in Finder. A verified badge's tooltip shows its SHA-256.
 
 #### Empty State
 
@@ -277,6 +291,12 @@ While converting, the destination capsule morphs into the progress readout and �
 - Destination: `.glass` capsule button with the folder's Finder icon (a drive's own icon on external volumes), the folder name, "需要 … · 可用 …" (red when there isn't enough space) and a capacity bar: space already used in grey, this batch in the accent color (red when it doesn't fit). The tooltip shows the full path; clicking chooses the directory.
 - Options: circular `.glass` button opening a popover with switches for 跳过已存在的文件, 校验转换结果 (locked on while deleting originals) and 转换后删除原文件 (red, with a warning), plus the manifest location or error. A red dot marks a manifest error.
 - Action: 开始转换 as `.glassProminent` (⌘↩); while converting, 取消 as `.glass` (Esc)
+- The options popover starts with 输出结构 (a menu of the four layouts, with an example path for the first file), then switches for 插入存储卡时提示, 跳过已存在的文件 and 校验转换结果
+
+#### Card Banner
+
+- In a top `safeAreaInset`: one glass capsule per detected card — "检测到存储卡「NAME」", "N 个 NEV · size" — followed by 加入转换 (`.glassProminent`, becomes "已加入"), 推出 (`.glass`, disabled while converting) and a circular dismiss button
+- Eject errors appear below as a red glass capsule; tapping it clears it
 
 ### Media Page
 

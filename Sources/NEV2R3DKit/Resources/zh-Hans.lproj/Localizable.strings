@@ -19,23 +19,19 @@
 "dropZone.selectFiles" = "选择文件...";
 "dropZone.selectFolder" = "选择文件夹...";
 
-"fileList.count" = "已添加 %d 个文件";
-"fileList.empty" = "暂无文件";
 "fileList.clear" = "清空";
 "fileList.remove" = "移除";
-"fileList.outputName" = "输出为 %@";
 "fileList.scanning" = "正在扫描…";
 "fileList.overwrite" = "覆盖";
 "fileList.overwriteHelp" = "把已有的输出文件移到废纸篓，并重新转换这个文件";
+"fileList.copyChecksum" = "拷贝 SHA-256";
 
 "status.pending" = "等待中";
 "status.converting" = "转换中...";
-"status.completed" = "→ R3D";
 "status.done" = "已完成";
 "status.verified" = "已验证";
 "status.skipped" = "已存在";
 "status.alreadyVerified" = "已存在且已验证";
-"status.failed" = "写入失败";
 "status.error" = "失败";
 
 "output.label" = "输出到:";
@@ -46,12 +42,25 @@
 "output.deleteOriginalAfterConversion" = "转换后删除原文件";
 "output.verifyRequiredForDelete" = "删除原文件时必须校验";
 "output.space" = "需要 %@ · 可用 %@";
+"output.layout" = "输出结构";
+"layout.preserveStructure" = "保持原目录结构";
+"layout.flat" = "全部放在一个文件夹";
+"layout.byCard" = "按存储卡分文件夹";
+"layout.byDate" = "按拍摄日期分文件夹";
 "options.title" = "选项";
 "options.deleteWarning" = "每个文件的副本校验通过后，原文件会被永久删除。开始转换前还会再确认一次。";
 
 "action.start" = "开始转换";
 "action.cancel" = "取消";
 "action.revealInFinder" = "在 Finder 中显示";
+
+"card.detected" = "检测到存储卡「%@」";
+"card.summary" = "%d 个 NEV · %@";
+"card.added" = "已加入";
+"card.eject" = "推出";
+"card.dismiss" = "忽略";
+"card.prompt" = "插入存储卡时提示";
+"card.ejectFailed" = "无法推出「%@」：%@";
 
 "confirmDelete.title" = "转换后删除原文件？";
 "confirmDelete.message" = "将处理 %d 个文件。每个文件的副本校验通过后，原文件会被永久删除，无法恢复。";
@@ -67,7 +76,6 @@
 "progress.verifying" = "校验中 %d%%";
 "progress.speed" = "%@/秒";
 "progress.remaining" = "剩余约 %@";
-"storage.info" = "需要：%@ · 可用：%@ · 复制后：%@";
 "storage.unavailable" = "需要：%@ · 无法读取可用空间";
 "storage.insufficient" = "可用空间不足";
 "manifest.written" = "清单：%@";
@@ -86,8 +94,6 @@
 "notification.title" = "转换完成";
 "notification.body" = "已成功转换 %d 个文件";
 
-"media.title" = "媒体浏览器";
-"media.folderLabel" = "文件夹:";
 "media.folderPlaceholder" = "请选择视频文件夹";
 "media.selectFolder" = "浏览...";
 "media.refresh" = "刷新";

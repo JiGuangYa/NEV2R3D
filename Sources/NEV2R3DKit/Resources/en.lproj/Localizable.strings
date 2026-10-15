@@ -19,23 +19,19 @@
 "dropZone.selectFiles" = "Select Files...";
 "dropZone.selectFolder" = "Select Folder...";
 
-"fileList.count" = "%d files added";
-"fileList.empty" = "No files";
 "fileList.clear" = "Clear";
 "fileList.remove" = "Remove";
-"fileList.outputName" = "as %@";
 "fileList.scanning" = "Scanning…";
 "fileList.overwrite" = "Overwrite";
 "fileList.overwriteHelp" = "Move the existing output to the Trash and convert this file again";
+"fileList.copyChecksum" = "Copy SHA-256";
 
 "status.pending" = "Pending";
 "status.converting" = "Converting...";
-"status.completed" = "→ R3D";
 "status.done" = "Done";
 "status.verified" = "Verified";
 "status.skipped" = "Already exists";
 "status.alreadyVerified" = "Already verified";
-"status.failed" = "Failed";
 "status.error" = "Failed";
 
 "output.label" = "Output:";
@@ -46,12 +42,25 @@
 "output.deleteOriginalAfterConversion" = "Delete original files after conversion";
 "output.verifyRequiredForDelete" = "Verification is required while deleting originals";
 "output.space" = "%@ needed · %@ free";
+"output.layout" = "Folder Layout";
+"layout.preserveStructure" = "Keep Folder Structure";
+"layout.flat" = "All in One Folder";
+"layout.byCard" = "One Folder per Card";
+"layout.byDate" = "One Folder per Recording Day";
 "options.title" = "Options";
 "options.deleteWarning" = "Each original is permanently deleted once its copy passes verification. You'll be asked to confirm before the batch starts.";
 
 "action.start" = "Start Conversion";
 "action.cancel" = "Cancel";
 "action.revealInFinder" = "Show in Finder";
+
+"card.detected" = "Card “%@” inserted";
+"card.summary" = "%d NEV clips · %@";
+"card.added" = "Added";
+"card.eject" = "Eject";
+"card.dismiss" = "Dismiss";
+"card.prompt" = "Offer to import inserted cards";
+"card.ejectFailed" = "Couldn't eject “%@”: %@";
 
 "confirmDelete.title" = "Delete originals after conversion?";
 "confirmDelete.message" = "%d files will be processed. Each original is permanently deleted once its copy passes verification. This cannot be undone.";
@@ -67,7 +76,6 @@
 "progress.verifying" = "Verifying %d%%";
 "progress.speed" = "%@/s";
 "progress.remaining" = "About %@ left";
-"storage.info" = "Needed: %@ · Free: %@ · After copy: %@";
 "storage.unavailable" = "Needed: %@ · Free space unavailable";
 "storage.insufficient" = "Not enough free space";
 "manifest.written" = "Manifest: %@";
@@ -86,8 +94,6 @@
 "notification.title" = "Conversion Complete";
 "notification.body" = "%d files converted successfully";
 
-"media.title" = "Media Browser";
-"media.folderLabel" = "Folder:";
 "media.folderPlaceholder" = "Select a video folder";
 "media.selectFolder" = "Browse...";
 "media.refresh" = "Refresh";

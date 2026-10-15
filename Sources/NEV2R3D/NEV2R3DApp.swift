@@ -30,6 +30,14 @@ final class NEV2R3DAppDelegate: NSObject, NSApplicationDelegate {
         true
     }
 
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        MediaBrowserController.removeTemporaryPreviewLinks()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        MediaBrowserController.removeTemporaryPreviewLinks()
+    }
+
     // Cancelling first lets the running copy remove its partial file before the app exits.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let controller, controller.isConverting else { return .terminateNow }

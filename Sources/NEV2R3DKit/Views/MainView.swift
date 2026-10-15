@@ -4,18 +4,20 @@ import SwiftUI
 public struct MainView: View {
     @ObservedObject private var controller: ConversionController
     @StateObject private var mediaBrowserController: MediaBrowserController
+    @StateObject private var cardMonitor: CardMonitor
     @State private var selectedTab: MainTab = .convert
 
     public init(controller: ConversionController) {
         _controller = ObservedObject(wrappedValue: controller)
         _mediaBrowserController = StateObject(wrappedValue: MediaBrowserController())
+        _cardMonitor = StateObject(wrappedValue: CardMonitor())
     }
 
     public var body: some View {
         Group {
             switch selectedTab {
             case .convert:
-                ConversionView(controller: controller)
+                ConversionView(controller: controller, cardMonitor: cardMonitor)
             case .media:
                 MediaBrowserView(controller: mediaBrowserController, isActive: true) { urls in
                     Task {
@@ -41,6 +43,7 @@ public struct MainView: View {
         .background(WindowCloseGuard(isClosable: !controller.isConverting))
         .onAppear {
             CompletionNotifier.requestAuthorization()
+            cardMonitor.start()
         }
     }
 

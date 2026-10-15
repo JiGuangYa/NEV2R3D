@@ -4,7 +4,6 @@ import Foundation
 @MainActor
 public final class MediaBrowserController: ObservableObject {
     @Published public private(set) var folderURL: URL?
-    @Published public private(set) var videos: [VideoItem] = []
     @Published public private(set) var visibleVideos: [VideoItem] = []
     @Published public private(set) var selectedVideoID: UUID?
     @Published public private(set) var isScanning = false
@@ -26,8 +25,16 @@ public final class MediaBrowserController: ObservableObject {
     private var scanTask: Task<Void, Never>?
     private var previewTask: Task<Void, Never>?
     private var proxyVideosBySourcePath: [String: VideoItem] = [:]
-    private let previewTemporaryDirectory = FileManager.default.temporaryDirectory
+    private let previewTemporaryDirectory = MediaBrowserController.previewTemporaryDirectory
+
+    package nonisolated static let previewTemporaryDirectory = FileManager.default.temporaryDirectory
         .appendingPathComponent("NEV2R3DPreview", isDirectory: true)
+
+    /// Preview links can be hard links, which would keep a deleted original's space in use, so
+    /// they are removed at launch and quit rather than left for the system to purge.
+    package nonisolated static func removeTemporaryPreviewLinks(in directory: URL = previewTemporaryDirectory) {
+        try? FileManager.default.removeItem(at: directory)
+    }
 
     public init() {
         lutLibrary.onChange = { [weak self] in self?.updateLUT() }
@@ -110,7 +117,6 @@ public final class MediaBrowserController: ObservableObject {
         player.pause()
         player.replaceCurrentItem(with: nil)
         folderURL = url
-        videos = []
         visibleVideos = []
         proxyVideosBySourcePath = [:]
         selectedVideoID = nil
@@ -173,7 +179,6 @@ public final class MediaBrowserController: ObservableObject {
     }
 
     private func finishScan(items: [VideoItem], previewIndex: VideoPreviewIndex) {
-        videos = items
         visibleVideos = previewIndex.visibleVideos
         proxyVideosBySourcePath = previewIndex.proxyVideosBySourcePath
         selectedVideoID = visibleVideos.first?.id

@@ -39,6 +39,16 @@ final class ThumbnailTests: XCTestCase {
         XCTAssertNil(second)
     }
 
+    func testPreviewLinksAreRemoved() throws {
+        let links = root.appendingPathComponent("NEV2R3DPreview/Links")
+        try FileManager.default.createDirectory(at: links, withIntermediateDirectories: true)
+        try Data([1]).write(to: links.appendingPathComponent("clip.R3D"))
+
+        MediaBrowserController.removeTemporaryPreviewLinks(in: root.appendingPathComponent("NEV2R3DPreview"))
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: links.path))
+    }
+
     private func writeClip(to url: URL, frames: Int) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [

@@ -4,20 +4,37 @@ public struct ConversionItem: Identifiable, Sendable {
     public let id: UUID
     public let sourceURL: URL
     public let sourceRootURL: URL?
+    package let volumeName: String?
+    package let captureDate: Date?
     public var outputURL: URL
     public var status: ConversionStatus
     public var fileSize: Int64
     public var errorMessage: String?
+    /// SHA-256 of the verified output, recorded in the manifest.
+    public var sha256: String?
     package var hasOutputConflict = false
 
-    public init(sourceURL: URL, outputDirectory: URL, sourceRootURL: URL? = nil, fileSize: Int64? = nil) {
+    public init(
+        sourceURL: URL,
+        outputDirectory: URL,
+        sourceRootURL: URL? = nil,
+        fileSize: Int64? = nil,
+        volumeName: String? = nil,
+        captureDate: Date? = nil,
+        layout: OutputLayout = .preserveStructure
+    ) {
         self.id = UUID()
         self.sourceURL = sourceURL.standardizedFileURL
         self.sourceRootURL = sourceRootURL?.standardizedFileURL
+        self.volumeName = volumeName
+        self.captureDate = captureDate
         self.outputURL = Self.makeOutputURL(
             sourceURL: self.sourceURL,
             outputDirectory: outputDirectory,
-            sourceRootURL: self.sourceRootURL
+            sourceRootURL: self.sourceRootURL,
+            volumeName: volumeName,
+            captureDate: captureDate,
+            layout: layout
         )
         self.status = .pending
         self.fileSize = fileSize
@@ -26,13 +43,25 @@ public struct ConversionItem: Identifiable, Sendable {
         self.errorMessage = nil
     }
 
-    public mutating func updateOutputDirectory(_ outputDirectory: URL, duplicateIndex: Int = 1) {
+    public mutating func updateOutputDirectory(
+        _ outputDirectory: URL,
+        duplicateIndex: Int = 1,
+        layout: OutputLayout = .preserveStructure
+    ) {
         outputURL = Self.makeOutputURL(
             sourceURL: sourceURL,
             outputDirectory: outputDirectory,
             sourceRootURL: sourceRootURL,
+            volumeName: volumeName,
+            captureDate: captureDate,
+            layout: layout,
             duplicateIndex: duplicateIndex
         )
+    }
+
+    package static func dayFolderName(for date: Date, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
     package var fileName: String {
@@ -47,22 +76,32 @@ public struct ConversionItem: Identifiable, Sendable {
         sourceURL: URL,
         outputDirectory: URL,
         sourceRootURL: URL?,
+        volumeName: String?,
+        captureDate: Date?,
+        layout: OutputLayout,
         duplicateIndex: Int = 1
     ) -> URL {
-        let stemURL: URL
-        if let relativePath = relativePath(from: sourceRootURL, to: sourceURL) {
-            stemURL = outputDirectory
-                .appendingPathComponent(relativePath)
-                .deletingPathExtension()
-        } else {
-            stemURL = outputDirectory
-                .appendingPathComponent(sourceURL.deletingPathExtension().lastPathComponent)
+        let folder: URL
+        switch layout {
+        case .preserveStructure:
+            if let relativePath = relativePath(from: sourceRootURL, to: sourceURL) {
+                folder = outputDirectory.appendingPathComponent(relativePath).deletingLastPathComponent()
+            } else {
+                folder = outputDirectory
+            }
+        case .flat:
+            folder = outputDirectory
+        case .byCard:
+            folder = volumeName.map { outputDirectory.appendingPathComponent($0, isDirectory: true) } ?? outputDirectory
+        case .byDate:
+            folder = captureDate.map { outputDirectory.appendingPathComponent(dayFolderName(for: $0), isDirectory: true) }
+                ?? outputDirectory
         }
 
         // "-2", not "_002": RED names spanned clip segments with a trailing "_001", "_002"…
-        let stem = duplicateIndex > 1 ? "\(stemURL.lastPathComponent)-\(duplicateIndex)" : stemURL.lastPathComponent
-        return stemURL
-            .deletingLastPathComponent()
+        let baseStem = sourceURL.deletingPathExtension().lastPathComponent
+        let stem = duplicateIndex > 1 ? "\(baseStem)-\(duplicateIndex)" : baseStem
+        return folder
             .appendingPathComponent(stem)
             .appendingPathExtension("R3D")
     }

@@ -111,6 +111,12 @@ public struct FileListView: View {
         }
         .disabled(ids.isEmpty)
 
+        if controller.items.contains(where: { ids.contains($0.id) && $0.sha256 != nil }) {
+            Button(L10n.string(.fileListCopyChecksum)) {
+                copyChecksums(ids)
+            }
+        }
+
         if !controller.isConverting && controller.items.contains(where: { ids.contains($0.id) && $0.status == .pending }) {
             Divider()
             Button(role: .destructive) {
@@ -119,6 +125,15 @@ public struct FileListView: View {
                 Text(verbatim: L10n.string(.fileListRemove))
             }
         }
+    }
+
+    // `shasum -a 256` format, so the copied text can be checked later with `shasum -c`.
+    private func copyChecksums(_ ids: Set<UUID>) {
+        let lines = controller.items
+            .filter { ids.contains($0.id) }
+            .compactMap { item in item.sha256.map { "\($0)  \(item.outputURL.lastPathComponent)" } }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
     }
 
     private func reveal(_ ids: Set<UUID>) {
@@ -158,7 +173,7 @@ private struct StatusCell: View {
                     .lineLimit(1)
             } else {
                 StatusBadge(title: badgeTitle, color: statusColor)
-                    .help(item.errorMessage ?? badgeTitle)
+                    .help(item.errorMessage ?? item.sha256.map { "SHA-256 \($0)" } ?? badgeTitle)
 
                 if item.status == .failed, let message = item.errorMessage {
                     Text(verbatim: message)

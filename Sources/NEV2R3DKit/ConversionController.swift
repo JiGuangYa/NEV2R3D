@@ -19,6 +19,20 @@ public final class ConversionController: ObservableObject {
             }
         }
     }
+    @Published public var outputLayout: OutputLayout = .preserveStructure {
+        didSet {
+            defaults.set(outputLayout.rawValue, forKey: SettingsKey.outputLayout)
+            guard outputLayout != oldValue, !isConverting else { return }
+            for index in items.indices where items[index].status.isReadyForConversion {
+                items[index].status = .pending
+                items[index].errorMessage = nil
+                items[index].hasOutputConflict = false
+                items[index].sha256 = nil
+            }
+            assignUniqueOutputURLs()
+            refreshStoragePreflight()
+        }
+    }
     @Published public var deleteOriginalAfterConversion: Bool = false {
         didSet {
             if deleteOriginalAfterConversion {
@@ -48,6 +62,8 @@ public final class ConversionController: ObservableObject {
         self.defaults = defaults
         skipExisting = defaults.object(forKey: SettingsKey.skipExisting) as? Bool ?? true
         verifyAfterConversion = defaults.object(forKey: SettingsKey.verifyAfterConversion) as? Bool ?? true
+        outputLayout = defaults.string(forKey: SettingsKey.outputLayout).flatMap(OutputLayout.init(rawValue:))
+            ?? .preserveStructure
 
         // A remembered directory on a drive that isn't mounted stays in defaults for next launch.
         var isDirectory: ObjCBool = false
@@ -67,10 +83,6 @@ public final class ConversionController: ObservableObject {
             && storagePreflight?.hasEnoughSpace != false
     }
 
-    public var pendingItems: [ConversionItem] {
-        items.filter { $0.status == .pending }
-    }
-
     public func addFiles(urls: [URL]) async {
         let generation = scanGeneration
         let outputDir = outputDirectory ?? URL(fileURLWithPath: NSTemporaryDirectory())
@@ -87,7 +99,9 @@ public final class ConversionController: ObservableObject {
                     sourceURL: $0.url,
                     outputDirectory: outputDir,
                     sourceRootURL: $0.sourceRootURL,
-                    fileSize: $0.fileSize
+                    fileSize: $0.fileSize,
+                    volumeName: $0.volumeName,
+                    captureDate: $0.creationDate
                 )
             }
         }) ?? []
@@ -131,6 +145,7 @@ public final class ConversionController: ObservableObject {
             items[index].status = .pending
             items[index].errorMessage = nil
             items[index].hasOutputConflict = false
+            items[index].sha256 = nil
         }
         assignUniqueOutputURLs()
         progress = nil
@@ -177,6 +192,7 @@ public final class ConversionController: ObservableObject {
             items[index].status = .pending
             items[index].errorMessage = nil
             items[index].hasOutputConflict = false
+            items[index].sha256 = nil
         }
 
         isConverting = true
@@ -265,7 +281,7 @@ public final class ConversionController: ObservableObject {
                         throw FileConverter.ConversionError.outputAlreadyExists(item.outputURL)
                     }
 
-                    try await checkExistingOutput(
+                    let checksum = try await checkExistingOutput(
                         of: item,
                         compareContents: verifyAfterConversion,
                         progress: reportProgress
@@ -275,6 +291,7 @@ public final class ConversionController: ObservableObject {
                         to: .skipped,
                         errorMessage: verifyAfterConversion ? L10n.string(.statusAlreadyVerified) : nil
                     )
+                    setChecksum(checksum, of: itemID)
                 } else {
                     setStatus(of: itemID, to: .converting)
 
@@ -292,9 +309,10 @@ public final class ConversionController: ObservableObject {
                     }
 
                     if let index = items.firstIndex(where: { $0.id == itemID }) {
-                        items[index].outputURL = output
+                        items[index].outputURL = output.url
                     }
                     setStatus(of: itemID, to: verifyAfterConversion ? .verified : .completed)
+                    setChecksum(output.sha256, of: itemID)
                     convertedCount += 1
 
                     // Cancelling after the copy finished keeps the original rather than deleting it.
@@ -378,9 +396,9 @@ public final class ConversionController: ObservableObject {
         of item: ConversionItem,
         compareContents: Bool,
         progress: @escaping FileConverter.ProgressHandler
-    ) async throws {
+    ) async throws -> String? {
         do {
-            try await Self.runInBackground {
+            return try await Self.runInBackground {
                 try FileConverter.verifyCopiedFile(
                     source: item.sourceURL,
                     output: item.outputURL,
@@ -403,6 +421,11 @@ public final class ConversionController: ObservableObject {
         items[index].status = status
         items[index].errorMessage = errorMessage
         items[index].hasOutputConflict = outputConflict
+    }
+
+    private func setChecksum(_ checksum: String?, of itemID: UUID) {
+        guard let index = items.firstIndex(where: { $0.id == itemID }) else { return }
+        items[index].sha256 = checksum
     }
 
     private static func isOutputConflict(_ error: Error) -> Bool {
@@ -428,7 +451,7 @@ public final class ConversionController: ObservableObject {
         for index in items.indices where items[index].status.isReadyForConversion {
             var duplicateIndex = 1
             repeat {
-                items[index].updateOutputDirectory(outputDir, duplicateIndex: duplicateIndex)
+                items[index].updateOutputDirectory(outputDir, duplicateIndex: duplicateIndex, layout: outputLayout)
                 duplicateIndex += 1
             } while !claimedPaths.insert(Self.outputKey(for: items[index].outputURL)).inserted
         }
@@ -547,6 +570,7 @@ private enum SettingsKey {
     static let outputDirectory = "outputDirectoryPath"
     static let skipExisting = "skipExisting"
     static let verifyAfterConversion = "verifyAfterConversion"
+    static let outputLayout = "outputLayout"
 }
 
 private struct CurrentTransfer {
