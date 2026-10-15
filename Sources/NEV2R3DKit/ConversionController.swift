@@ -43,6 +43,7 @@ public final class ConversionController: ObservableObject {
     @Published public var isConverting: Bool = false
     @Published public private(set) var isScanning = false
     @Published public var progress: ConversionProgress?
+    @Published public private(set) var lastBatchSummary: BatchSummary?
     @Published public var storagePreflight: StoragePreflight?
     @Published public var lastManifestURL: URL?
     @Published public var manifestErrorMessage: String?
@@ -101,6 +102,7 @@ public final class ConversionController: ObservableObject {
                     sourceRootURL: $0.sourceRootURL,
                     fileSize: $0.fileSize,
                     volumeName: $0.volumeName,
+                    volumeURL: $0.volumeURL,
                     captureDate: $0.creationDate
                 )
             }
@@ -116,6 +118,7 @@ public final class ConversionController: ObservableObject {
     public func clearAll() {
         guard !isConverting else { return }
         scanGeneration += 1
+        lastBatchSummary = nil
         items.removeAll()
         progress = nil
         lastManifestURL = nil
@@ -139,6 +142,7 @@ public final class ConversionController: ObservableObject {
         guard !isConverting else { return }
         outputDirectory = url
         defaults.set(url.path, forKey: SettingsKey.outputDirectory)
+        lastBatchSummary = nil
         lastManifestURL = nil
         manifestErrorMessage = nil
         for index in items.indices {
@@ -186,6 +190,8 @@ public final class ConversionController: ObservableObject {
         let shouldVerify = verifyAfterConversion
         let shouldDeleteOriginal = deleteOriginalAfterConversion
         let batchID = UUID()
+        let startedAt = Date()
+        lastBatchSummary = nil
         lastManifestURL = nil
         manifestErrorMessage = nil
         for index in items.indices where itemIDs.contains(items[index].id) {
@@ -232,6 +238,28 @@ public final class ConversionController: ObservableObject {
         ticker.cancel()
         ProcessInfo.processInfo.endActivity(activity)
         batchProgress = nil
+        lastBatchSummary = Self.summary(
+            of: items.filter { itemIDs.contains($0.id) },
+            duration: Date().timeIntervalSince(startedAt),
+            outputDirectory: outputDir
+        )
+    }
+
+    public func dismissBatchSummary() {
+        lastBatchSummary = nil
+    }
+
+    package static func summary(of batch: [ConversionItem], duration: TimeInterval, outputDirectory: URL) -> BatchSummary {
+        let converted = batch.filter { $0.status == .verified || $0.status == .completed }
+        return BatchSummary(
+            converted: converted.count,
+            skipped: batch.filter { $0.status == .skipped }.count,
+            failed: batch.filter { $0.status == .failed }.count,
+            unfinished: batch.filter { $0.status == .pending }.count,
+            convertedBytes: converted.reduce(Int64(0)) { $0 + $1.fileSize },
+            duration: duration,
+            outputDirectory: outputDirectory
+        )
     }
 
     private func convertItems(
@@ -496,20 +524,18 @@ public final class ConversionController: ObservableObject {
             return
         }
 
-        let requiredBytes = items
-            .filter { $0.status.isReadyForConversion }
-            .reduce(Int64(0)) { total, item in
-                if FileManager.default.fileExists(atPath: item.outputURL.path) {
-                    return total
-                }
-                return total + item.fileSize
-            }
-
         let values = try? outputDirectory.resourceValues(forKeys: [
             .volumeAvailableCapacityForImportantUsageKey,
             .volumeAvailableCapacityKey,
-            .volumeTotalCapacityKey
+            .volumeTotalCapacityKey,
+            .volumeURLKey,
+            .volumeSupportsFileCloningKey
         ])
+        let cloneVolume = values?.volumeSupportsFileCloning == true ? values?.volume : nil
+        let requiredBytes = items
+            .filter { $0.status.isReadyForConversion && !FileManager.default.fileExists(atPath: $0.outputURL.path) }
+            .reduce(Int64(0)) { $0 + Self.bytesNeeded(for: $1, cloningOnto: cloneVolume) }
+
         storagePreflight = StoragePreflight(
             requiredBytes: requiredBytes,
             availableBytes: Self.effectiveAvailableCapacity(
@@ -518,6 +544,13 @@ public final class ConversionController: ObservableObject {
             ),
             totalBytes: values?.volumeTotalCapacity.map(Int64.init)
         )
+    }
+
+    /// A file on the same cloning-capable volume as the output becomes an APFS clone that shares
+    /// its blocks, so it needs no new space.
+    nonisolated package static func bytesNeeded(for item: ConversionItem, cloningOnto volumeURL: URL?) -> Int64 {
+        guard let volumeURL, item.volumeURL == volumeURL.standardizedFileURL else { return item.fileSize }
+        return 0
     }
 
     /// The "important usage" figure includes purgeable space but reads 0 on some non-boot volumes

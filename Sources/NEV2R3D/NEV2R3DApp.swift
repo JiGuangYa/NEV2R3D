@@ -8,7 +8,7 @@ struct NEV2R3DApp: App {
     @StateObject private var controller = ConversionController()
 
     var body: some Scene {
-        WindowGroup(L10n.string(.appTitle)) {
+        Window(L10n.string(.appTitle), id: "main") {
             MainView(controller: controller)
                 .onAppear {
                     appDelegate.controller = controller
@@ -19,12 +19,52 @@ struct NEV2R3DApp: App {
         .defaultSize(width: WindowMetrics.defaultWidth, height: WindowMetrics.defaultHeight)
         .commands {
             CommandGroup(replacing: .appSettings) {}
+            MainTabCommands()
+            CommandGroup(replacing: .newItem) {
+                Button(L10n.string(.dropZoneSelectFiles)) {
+                    addFiles(FilePanels.chooseFiles())
+                }
+                .keyboardShortcut("o")
+
+                Button(L10n.string(.dropZoneSelectFolder)) {
+                    addFiles(FilePanels.chooseFolders())
+                }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+            }
+        }
+    }
+
+    private func addFiles(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        Task {
+            await controller.addFiles(urls: urls)
         }
     }
 }
 
 final class NEV2R3DAppDelegate: NSObject, NSApplicationDelegate {
-    weak var controller: ConversionController?
+    weak var controller: ConversionController? {
+        didSet {
+            addPendingOpenedFiles()
+        }
+    }
+
+    // Files opened from Finder or dropped on the Dock icon can arrive before the window exists.
+    private var pendingOpenedFiles: [URL] = []
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        pendingOpenedFiles.append(contentsOf: urls)
+        addPendingOpenedFiles()
+    }
+
+    private func addPendingOpenedFiles() {
+        guard let controller, !pendingOpenedFiles.isEmpty else { return }
+        let urls = pendingOpenedFiles
+        pendingOpenedFiles.removeAll()
+        Task {
+            await controller.addFiles(urls: urls)
+        }
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true

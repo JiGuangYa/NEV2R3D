@@ -98,6 +98,13 @@ package enum LocalizationKey: String, CaseIterable {
     case actionCancel = "action.cancel"
     case actionRevealInFinder = "action.revealInFinder"
 
+    case summaryFinished = "summary.finished"
+    case summaryCancelled = "summary.cancelled"
+    case summaryConverted = "summary.converted"
+    case summarySkipped = "summary.skipped"
+    case summaryFailed = "summary.failed"
+    case summaryDuration = "summary.duration"
+
     case cardDetected = "card.detected"
     case cardSummary = "card.summary"
     case cardAdded = "card.added"
@@ -147,6 +154,8 @@ package enum LocalizationKey: String, CaseIterable {
     case mediaPrevious = "media.previous"
     case mediaNext = "media.next"
     case mediaAddSelected = "media.addSelected"
+    case mediaAddAll = "media.addAll"
+    case mediaConverted = "media.converted"
     case mediaProxyLabel = "media.proxyLabel"
     case mediaPreviewOriginal = "media.previewOriginal"
     case mediaPreviewProxy = "media.previewProxy"

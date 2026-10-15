@@ -54,6 +54,13 @@
 "action.cancel" = "取消";
 "action.revealInFinder" = "在 Finder 中显示";
 
+"summary.finished" = "转换完成";
+"summary.cancelled" = "转换已取消";
+"summary.converted" = "已转换 %d";
+"summary.skipped" = "已存在 %d";
+"summary.failed" = "失败 %d";
+"summary.duration" = "用时 %@";
+
 "card.detected" = "检测到存储卡「%@」";
 "card.summary" = "%d 个 NEV · %@";
 "card.added" = "已加入";
@@ -103,6 +110,8 @@
 "media.previous" = "上一个";
 "media.next" = "下一个";
 "media.addSelected" = "加入转换";
+"media.addAll" = "全部加入（%d）";
+"media.converted" = "已转换";
 "media.proxyLabel" = "代理";
 "media.previewOriginal" = "正在预览原文件";
 "media.previewProxy" = "正在预览代理：%@";

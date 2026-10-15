@@ -43,6 +43,35 @@ public struct ConversionProgress: Sendable {
     }
 }
 
+public struct BatchSummary: Sendable, Equatable {
+    public let converted: Int
+    public let skipped: Int
+    public let failed: Int
+    /// Items left pending because the batch was cancelled.
+    public let unfinished: Int
+    public let convertedBytes: Int64
+    public let duration: TimeInterval
+    public let outputDirectory: URL
+
+    public init(
+        converted: Int,
+        skipped: Int,
+        failed: Int,
+        unfinished: Int,
+        convertedBytes: Int64,
+        duration: TimeInterval,
+        outputDirectory: URL
+    ) {
+        self.converted = converted
+        self.skipped = skipped
+        self.failed = failed
+        self.unfinished = unfinished
+        self.convertedBytes = convertedBytes
+        self.duration = duration
+        self.outputDirectory = outputDirectory
+    }
+}
+
 /// Written by the background copy for every block and read by the main actor a few times a
 /// second, so the UI never has to keep up with per-megabyte callbacks.
 package final class TransferCounter: Sendable {

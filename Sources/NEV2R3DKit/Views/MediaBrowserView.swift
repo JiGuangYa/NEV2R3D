@@ -8,15 +8,22 @@ public struct MediaBrowserView: View {
     @State private var isChoosingLUT = false
     @State private var expandedVideoIDs: Set<UUID> = []
     private let isActive: Bool
+    private let queuedSourcePaths: Set<String>
+    private let convertedSourcePaths: Set<String>
     private let addToConversion: ([URL]) -> Void
 
+    /// `queuedSourcePaths` and `convertedSourcePaths` mark clips already in the conversion list.
     public init(
         controller: MediaBrowserController,
         isActive: Bool,
+        queuedSourcePaths: Set<String> = [],
+        convertedSourcePaths: Set<String> = [],
         addToConversion: @escaping ([URL]) -> Void
     ) {
         _controller = ObservedObject(wrappedValue: controller)
         self.isActive = isActive
+        self.queuedSourcePaths = queuedSourcePaths
+        self.convertedSourcePaths = convertedSourcePaths
         self.addToConversion = addToConversion
     }
 
@@ -63,16 +70,30 @@ public struct MediaBrowserView: View {
                         MediaVideoRow(
                             video: video,
                             proxyVideo: controller.proxyVideo(for: video),
-                            isExpanded: expandedVideoIDs.contains(video.id)
+                            isExpanded: expandedVideoIDs.contains(video.id),
+                            marker: marker(for: video)
                         ) {
                             toggleProxyExpansion(for: video)
                         }
                         .tag(video.id)
                     }
                 } header: {
-                    Text(verbatim: listHeader)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    HStack(spacing: 8) {
+                        Text(verbatim: listHeader)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+
+                        Spacer(minLength: 4)
+
+                        if !clipsToAdd.isEmpty {
+                            Button(L10n.string(.mediaAddAll, clipsToAdd.count)) {
+                                addToConversion(clipsToAdd)
+                            }
+                            .buttonStyle(.borderless)
+                            .controlSize(.small)
+                            .help(L10n.string(.mediaAddAll, clipsToAdd.count))
+                        }
+                    }
                 }
             }
             .listStyle(.sidebar)
@@ -217,6 +238,20 @@ public struct MediaBrowserView: View {
         }
     }
 
+    /// NEV clips in this folder that aren't in the conversion list yet.
+    private var clipsToAdd: [URL] {
+        controller.visibleVideos
+            .filter { $0.isConvertibleSource && !queuedSourcePaths.contains($0.url.path) }
+            .map(\.url)
+    }
+
+    private func marker(for video: VideoItem) -> ClipMarker? {
+        if convertedSourcePaths.contains(video.url.path) {
+            return .converted
+        }
+        return queuedSourcePaths.contains(video.url.path) ? .queued : nil
+    }
+
     private var listHeader: String {
         let count = L10n.string(.mediaCount, controller.visibleVideos.count)
         guard let folderURL = controller.folderURL else { return count }
@@ -298,11 +333,17 @@ public struct MediaBrowserView: View {
     }
 }
 
+private enum ClipMarker {
+    case queued
+    case converted
+}
+
 @MainActor
 private struct MediaVideoRow: View {
     let video: VideoItem
     let proxyVideo: VideoItem?
     let isExpanded: Bool
+    let marker: ClipMarker?
     let toggleExpansion: () -> Void
 
     var body: some View {
@@ -313,10 +354,24 @@ private struct MediaVideoRow: View {
             ClipThumbnail(url: thumbnailURL)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(video.url.lastPathComponent)
-                    .font(.body)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                HStack(spacing: 6) {
+                    Text(video.url.lastPathComponent)
+                        .font(.body)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+
+                    if let marker {
+                        Text(verbatim: L10n.string(marker == .converted ? .mediaConverted : .cardAdded))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(marker == .converted ? Color.green : Color.secondary)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(
+                                (marker == .converted ? Color.green : Color.secondary).opacity(0.15),
+                                in: Capsule()
+                            )
+                    }
+                }
 
                 HStack(spacing: 6) {
                     Text(video.url.deletingLastPathComponent().lastPathComponent)

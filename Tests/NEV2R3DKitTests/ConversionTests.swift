@@ -725,6 +725,57 @@ final class ConversionTests: XCTestCase {
         XCTAssertEqual(ConversionController(defaults: defaults).outputLayout, .byDate)
     }
 
+    // MARK: - Batch summary
+
+    @MainActor
+    func testBatchSummaryCountsTheLastBatch() async throws {
+        let fresh = randomData(count: 4096)
+        let existing = randomData(count: 2048)
+        try write(fresh, to: root.appendingPathComponent("A/DSC_0001.NEV"))
+        try write(existing, to: root.appendingPathComponent("A/DSC_0002.NEV"))
+        try write(randomData(count: 1024), to: root.appendingPathComponent("A/DSC_0003.NEV"))
+        try write(existing, to: outputDirectory.appendingPathComponent("A/DSC_0002.R3D"))
+        try write(randomData(count: 10), to: outputDirectory.appendingPathComponent("A/DSC_0003.R3D"))
+        let controller = try makeController()
+        await controller.addFiles(urls: [root.appendingPathComponent("A")])
+
+        await controller.startConversion()
+
+        let summary = try XCTUnwrap(controller.lastBatchSummary)
+        XCTAssertEqual(summary.converted, 1)
+        XCTAssertEqual(summary.skipped, 1)
+        XCTAssertEqual(summary.failed, 1)
+        XCTAssertEqual(summary.unfinished, 0)
+        XCTAssertEqual(summary.convertedBytes, Int64(fresh.count))
+        XCTAssertEqual(summary.outputDirectory.path, outputDirectory.path)
+
+        controller.clearAll()
+        XCTAssertNil(controller.lastBatchSummary)
+    }
+
+    // MARK: - Space for clones
+
+    @MainActor
+    func testClonesOnTheOutputVolumeNeedNoSpace() async throws {
+        let volume = URL(fileURLWithPath: "/Volumes/Footage")
+        let onVolume = ConversionItem(
+            sourceURL: volume.appendingPathComponent("DSC_0001.NEV"),
+            outputDirectory: outputDirectory,
+            fileSize: 500,
+            volumeURL: volume
+        )
+        XCTAssertEqual(ConversionController.bytesNeeded(for: onVolume, cloningOnto: volume), 0)
+        XCTAssertEqual(ConversionController.bytesNeeded(for: onVolume, cloningOnto: URL(fileURLWithPath: "/Volumes/Other")), 500)
+        XCTAssertEqual(ConversionController.bytesNeeded(for: onVolume, cloningOnto: nil), 500)
+
+        try write(randomData(count: 4096), to: root.appendingPathComponent("A/DSC_0001.NEV"))
+        let controller = try makeController()
+        await controller.addFiles(urls: [root.appendingPathComponent("A")])
+
+        let cloning = try outputDirectory.resourceValues(forKeys: [.volumeSupportsFileCloningKey]).volumeSupportsFileCloning == true
+        XCTAssertEqual(controller.storagePreflight?.requiredBytes, cloning ? 0 : 4096)
+    }
+
     // MARK: - Memory cards
 
     func testCardInspectorCountsNEVClipsUnderDCIM() throws {

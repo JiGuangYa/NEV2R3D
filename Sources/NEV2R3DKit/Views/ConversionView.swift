@@ -27,6 +27,7 @@ package struct ConversionView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             cardBanners
                 .animation(.smooth(duration: 0.3), value: cardMonitor.cards)
+                .animation(.smooth(duration: 0.3), value: controller.lastBatchSummary)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ConversionBar(controller: controller, cardMonitor: cardMonitor) {
@@ -119,8 +120,16 @@ package struct ConversionView: View {
 
     @ViewBuilder
     private var cardBanners: some View {
-        if !cardMonitor.cards.isEmpty || cardMonitor.errorMessage != nil {
+        if !cardMonitor.cards.isEmpty || cardMonitor.errorMessage != nil || controller.lastBatchSummary != nil {
             VStack(spacing: 8) {
+                if let summary = controller.lastBatchSummary, !controller.isConverting {
+                    BatchSummaryBanner(summary: summary) {
+                        NSWorkspace.shared.activateFileViewerSelecting([summary.outputDirectory])
+                    } dismiss: {
+                        controller.dismissBatchSummary()
+                    }
+                }
+
                 ForEach(cardMonitor.cards) { card in
                     CardBanner(
                         card: card,
@@ -681,4 +690,85 @@ private struct CardBanner: View {
             .controlSize(.large)
         }
     }
+}
+
+/// What the last batch did, with a way to the results.
+@MainActor
+private struct BatchSummaryBanner: View {
+    let summary: BatchSummary
+    let reveal: () -> Void
+    let dismiss: () -> Void
+
+    var body: some View {
+        GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                HStack(spacing: 10) {
+                    Image(systemName: symbolName)
+                        .font(.title3)
+                        .foregroundStyle(tint)
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: L10n.string(summary.unfinished > 0 ? .summaryCancelled : .summaryFinished))
+                            .font(.callout.weight(.semibold))
+                        Text(verbatim: detail)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .glassEffect(.regular, in: .capsule)
+
+                Spacer(minLength: 0)
+
+                Button(action: reveal) {
+                    Label(L10n.string(.actionRevealInFinder), systemImage: "folder")
+                }
+                .buttonStyle(.glass)
+
+                Button(action: dismiss) {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .help(L10n.string(.cardDismiss))
+                .accessibilityLabel(L10n.string(.cardDismiss))
+            }
+            .controlSize(.large)
+        }
+    }
+
+    private var symbolName: String {
+        if summary.unfinished > 0 { return "stop.circle.fill" }
+        return summary.failed > 0 ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
+    }
+
+    private var tint: Color {
+        if summary.unfinished > 0 { return .secondary }
+        return summary.failed > 0 ? .orange : .green
+    }
+
+    private var detail: String {
+        var parts = [L10n.string(.summaryConverted, summary.converted)]
+        if summary.skipped > 0 {
+            parts.append(L10n.string(.summarySkipped, summary.skipped))
+        }
+        if summary.failed > 0 {
+            parts.append(L10n.string(.summaryFailed, summary.failed))
+        }
+        parts.append(FileListView.sizeFormatter.string(fromByteCount: summary.convertedBytes))
+        if let duration = Self.durationFormatter.string(from: max(summary.duration, 1)) {
+            parts.append(L10n.string(.summaryDuration, duration))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private static let durationFormatter: DateComponentsFormatter = {
+        let formatter = DateComponentsFormatter()
+        formatter.allowedUnits = [.hour, .minute, .second]
+        formatter.unitsStyle = .abbreviated
+        formatter.maximumUnitCount = 2
+        return formatter
+    }()
 }

@@ -5,6 +5,7 @@ public struct ConversionItem: Identifiable, Sendable {
     public let sourceURL: URL
     public let sourceRootURL: URL?
     package let volumeName: String?
+    package let volumeURL: URL?
     package let captureDate: Date?
     public var outputURL: URL
     public var status: ConversionStatus
@@ -20,6 +21,7 @@ public struct ConversionItem: Identifiable, Sendable {
         sourceRootURL: URL? = nil,
         fileSize: Int64? = nil,
         volumeName: String? = nil,
+        volumeURL: URL? = nil,
         captureDate: Date? = nil,
         layout: OutputLayout = .preserveStructure
     ) {
@@ -27,6 +29,7 @@ public struct ConversionItem: Identifiable, Sendable {
         self.sourceURL = sourceURL.standardizedFileURL
         self.sourceRootURL = sourceRootURL?.standardizedFileURL
         self.volumeName = volumeName
+        self.volumeURL = volumeURL?.standardizedFileURL
         self.captureDate = captureDate
         self.outputURL = Self.makeOutputURL(
             sourceURL: self.sourceURL,

@@ -72,11 +72,11 @@ final class LUTTests: XCTestCase {
         let destination = root.appendingPathComponent("library")
         let store = LUTLibraryStore(directory: destination)
         let result = try await store.importFiles([sources], state: LUTLibraryState())
-        XCTAssertEqual(result.1, 2)
-        XCTAssertEqual(result.2, 1)
-        XCTAssertEqual(result.3.count, 1)
-        XCTAssertEqual(Set(result.0.entries.map(\.id)).count, 2)
-        var state = result.0
+        XCTAssertEqual(result.addedCount, 2)
+        XCTAssertEqual(result.duplicateCount, 1)
+        XCTAssertEqual(result.failures.count, 1)
+        XCTAssertEqual(Set(result.state.entries.map(\.id)).count, 2)
+        var state = result.state
         state.selectedID = state.entries[0].id
         state.enabled = true
         try await store.save(state)

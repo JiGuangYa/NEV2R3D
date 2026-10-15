@@ -34,7 +34,8 @@ macOS utility that converts Nikon .NEV files to .R3D format for DaVinci Resolve 
 
 ```
 NEV2R3D/
-├── AGENTS.md
+├── AGENTS.md                  # project guide; CLAUDE.md only imports it
+├── CLAUDE.md
 ├── Package.swift
 ├── Localization/
 │   └── supported_localizations.txt
@@ -215,6 +216,8 @@ While converting, a `ProcessInfo` activity keeps the system awake, the window's 
 
 A failed item whose output conflicts (already exists, or differs from the source) offers "Overwrite". The new copy is verified first, then the old output is moved to the Trash, never deleted, since it may be another clip's only copy.
 
+Storage preflight counts the bytes of ready items whose output doesn't exist yet, except files on the output's own cloning-capable volume: those become APFS clones and need no new space.
+
 Settings: the output directory, `skipExisting`, `verifyAfterConversion`, `outputLayout` and the card prompt are stored in `UserDefaults`; `deleteOriginalAfterConversion` always starts off. A remembered output directory that isn't mounted at launch stays in defaults but isn't shown.
 
 Output layouts decide the folders below the output directory: `preserveStructure` mirrors the folders below what was added (single files land at the top), `flat` puts everything at the top, `byCard` uses the source volume's name, `byDate` a `yyyy-MM-dd` folder from the file's creation date. Changing the layout recomputes the outputs of items that haven't been converted.
@@ -233,7 +236,10 @@ The UI follows Liquid Glass (macOS 26+). Glass belongs to the control layer that
 
 - Title: "NEV2R3D", unified toolbar (`.windowToolbarStyle(.unified)`)
 - Default size 980 × 680, minimum 760 × 520, freely resizable (`windowResizability(.contentMinSize)`)
-- Close window → quit app (`applicationShouldTerminateAfterLastWindowClosed` returns `true`); the close button is disabled while converting and ⌘Q asks first
+- A single `Window` scene (no ⌘N second window). Close window → quit app (`applicationShouldTerminateAfterLastWindowClosed` returns `true`); the close button is disabled while converting and ⌘Q asks first
+- File menu: 选择文件… (⌘O) and 选择文件夹… (⇧⌘O) replace "New"
+- View menu: 转换 (⌘1) and 媒体 (⌘2) switch pages (`MainTabCommands`, through a focused scene value)
+- Files and folders opened from Finder ("Open With") or dropped on the Dock icon are added to the list (`application(_:open:)`, queued until the window exists)
 - No Settings window, no menu bar extras
 
 ### Toolbar
@@ -293,6 +299,11 @@ While converting, the destination capsule morphs into the progress readout and �
 - Action: 开始转换 as `.glassProminent` (⌘↩); while converting, 取消 as `.glass` (Esc)
 - The options popover starts with 输出结构 (a menu of the four layouts, with an example path for the first file), then switches for 插入存储卡时提示, 跳过已存在的文件 and 校验转换结果
 
+#### Batch Summary Banner
+
+- After a batch, a glass capsule at the top: 转换完成 / 转换已取消 with "已转换 N · 已存在 N · 失败 N · size · 用时 …" and the icon green, orange (failures) or grey (cancelled), followed by 在 Finder 中显示 (opens the output directory) and a dismiss button
+- Cleared when a new batch starts, the list is cleared or the output directory changes
+
 #### Card Banner
 
 - In a top `safeAreaInset`: one glass capsule per detected card — "检测到存储卡「NAME」", "N 个 NEV · size" — followed by 加入转换 (`.glassProminent`, becomes "已加入"), 推出 (`.glass`, disabled while converting) and a circular dismiss button
@@ -301,6 +312,7 @@ While converting, the destination capsule morphs into the progress readout and �
 ### Media Page
 
 - `NavigationSplitView` with a floating glass sidebar listing clips (section header "folder · N 个视频"; proxies fold under their NEV behind a disclosure chevron)
+- The sidebar section header offers 全部加入（N） for NEV clips not yet in the conversion list; rows show a small 已加入 (secondary) or 已转换 (green) capsule for clips already in it
 - Each clip row has a 64 × 36 thumbnail with its duration (`VideoThumbnailProvider`, cached per file); a NEV uses its proxy's frame, and clips AVFoundation can't read show a film symbol
 - Detail: `AVPlayerView` on black with `backgroundExtensionEffect()`, so the video continues, blurred, under the sidebar
 - Over the player's top trailing corner: a previous / position / next capsule (`.glassEffect(.regular.interactive())`) and a glass status badge (preview source, LUT notices or errors). AVKit keeps the top leading corner for its own controls.
@@ -308,7 +320,7 @@ While converting, the destination capsule morphs into the progress readout and �
 
 ### Interaction Flow
 
-1. User drags files/folders anywhere on the window, or uses ＋ / the empty-state buttons → files scanned in the background and added (deduplicated by source path)
+1. User drags files/folders anywhere on the window, uses ＋ / ⌘O / the empty-state buttons, opens them from Finder or the Dock, or adds an inserted card → files scanned in the background and added (deduplicated by source path)
 2. User chooses the output directory in the bottom bar (remembered across launches)
 3. User clicks 开始转换 (⌘↩), confirming first if originals will be deleted
 4. Rows update in place; the bar shows progress, speed and time left
@@ -389,6 +401,8 @@ Run `scripts/package_release.sh` to produce:
 - `dist/NEV2R3D.pkg` — installer package
 
 Version numbers come from git: `CFBundleShortVersionString` is the highest `vX.Y.Z` tag reachable from HEAD, and `CFBundleVersion` is `git rev-list --count HEAD`. With no such tag they fall back to `1.0.1` / `2`. The `APP_VERSION` and `APP_BUILD` environment variables override both. Tag a release (`git tag vX.Y.Z`) before packaging it.
+
+The Info.plist declares `com.nikon.nev` (imported, extension `nev`) and `public.folder` as documents the app can open with `LSHandlerRank` `Alternate`, so it appears in Open With and accepts Dock drops without becoming anyone's default.
 
 Bundle ID: `com.jiguang.NEV2R3D`
 

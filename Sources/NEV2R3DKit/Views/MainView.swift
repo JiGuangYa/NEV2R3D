@@ -19,7 +19,16 @@ public struct MainView: View {
             case .convert:
                 ConversionView(controller: controller, cardMonitor: cardMonitor)
             case .media:
-                MediaBrowserView(controller: mediaBrowserController, isActive: true) { urls in
+                MediaBrowserView(
+                    controller: mediaBrowserController,
+                    isActive: true,
+                    queuedSourcePaths: Set(controller.items.map(\.sourceURL.path)),
+                    convertedSourcePaths: Set(
+                        controller.items
+                            .filter { $0.status == .verified || $0.status == .completed || $0.status == .skipped }
+                            .map(\.sourceURL.path)
+                    )
+                ) { urls in
                     Task {
                         await controller.addFiles(urls: urls)
                     }
@@ -41,6 +50,7 @@ public struct MainView: View {
             maxHeight: .infinity
         )
         .background(WindowCloseGuard(isClosable: !controller.isConverting))
+        .focusedSceneValue(\.mainTab, $selectedTab)
         .onAppear {
             CompletionNotifier.requestAuthorization()
             cardMonitor.start()
@@ -69,9 +79,38 @@ public struct MainView: View {
     }
 }
 
-private enum MainTab: Hashable {
+package enum MainTab: Hashable {
     case convert
     case media
+}
+
+extension FocusedValues {
+    @Entry package var mainTab: Binding<MainTab>?
+}
+
+/// ⌘1 / ⌘2 in the View menu, so the pages can be switched from the keyboard.
+package struct MainTabCommands: Commands {
+    @FocusedBinding(\.mainTab) private var mainTab
+
+    package init() {}
+
+    package var body: some Commands {
+        CommandGroup(before: .toolbar) {
+            Button(L10n.string(.tabConvert)) {
+                mainTab = .convert
+            }
+            .keyboardShortcut("1")
+            .disabled(mainTab == nil)
+
+            Button(L10n.string(.tabMedia)) {
+                mainTab = .media
+            }
+            .keyboardShortcut("2")
+            .disabled(mainTab == nil)
+
+            Divider()
+        }
+    }
 }
 
 /// Closing the window quits the app, so it is disabled while a conversion is running; ⌘Q still

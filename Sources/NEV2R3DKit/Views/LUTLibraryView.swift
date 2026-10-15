@@ -61,13 +61,19 @@ private struct LUTSelectionView: View {
     var body: some View {
         VStack(alignment: .leading) {
             TextField(L10n.string(.lutSearch), text: $search)
+
             List {
-                ForEach(library.state.entries.filter { search.isEmpty || $0.label.localizedCaseInsensitiveContains(search) }) { entry in
-                    Button { library.select(entry.id); close() } label: {
+                ForEach(library.matchingEntries(search)) { entry in
+                    Button {
+                        library.select(entry.id)
+                        close()
+                    } label: {
                         HStack {
                             Text(verbatim: entry.label)
                             Spacer()
-                            if library.state.selectedID == entry.id { Image(systemName: "checkmark") }
+                            if library.state.selectedID == entry.id {
+                                Image(systemName: "checkmark")
+                            }
                         }
                         .contentShape(Rectangle())
                     }
@@ -75,13 +81,18 @@ private struct LUTSelectionView: View {
                     .disabled(library.isBusy)
                 }
             }
-            if library.state.entries.isEmpty { Text(verbatim: L10n.string(.lutEmpty)) }
+
+            if library.state.entries.isEmpty {
+                Text(verbatim: L10n.string(.lutEmpty))
+            }
+
             HStack {
                 Spacer()
                 Button(L10n.string(.lutManage), action: manage)
             }
         }
-        .padding().frame(width: 360, height: 320)
+        .padding()
+        .frame(width: 360, height: 320)
     }
 }
 
@@ -93,33 +104,68 @@ private struct LUTLibraryView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: L10n.string(.lutManage)).font(.title2)
-            Text(verbatim: L10n.string(.lutHint)).font(.caption).foregroundStyle(.secondary)
+            Text(verbatim: L10n.string(.lutManage))
+                .font(.title2)
+            Text(verbatim: L10n.string(.lutHint))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
             HStack {
-                Button(L10n.string(.lutImportFiles)) { selectImport(folder: false) }
-                Button(L10n.string(.lutImportFolder)) { selectImport(folder: true) }
-                if library.isBusy { ProgressView().controlSize(.small) }
+                Button(L10n.string(.lutImportFiles)) {
+                    selectImport(folder: false)
+                }
+                Button(L10n.string(.lutImportFolder)) {
+                    selectImport(folder: true)
+                }
+                if library.isBusy {
+                    ProgressView()
+                        .controlSize(.small)
+                }
             }
             .disabled(library.isBusy)
+
             TextField(L10n.string(.lutSearch), text: $search)
+
             List {
-                ForEach(library.state.entries.filter { search.isEmpty || $0.label.localizedCaseInsensitiveContains(search) }) { entry in
+                ForEach(library.matchingEntries(search)) { entry in
                     HStack {
-                        Text(verbatim: entry.label).lineLimit(1).truncationMode(.middle)
+                        Text(verbatim: entry.label)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                         Spacer()
-                        Button(L10n.string(.lutDelete), role: .destructive) { library.remove(entry) }
-                            .disabled(library.isBusy)
+                        Button(L10n.string(.lutDelete), role: .destructive) {
+                            library.remove(entry)
+                        }
+                        .disabled(library.isBusy)
                     }
                 }
             }
-            if library.state.entries.isEmpty { Text(verbatim: L10n.string(.lutEmpty)).foregroundStyle(.secondary) }
-            if let message = library.message {
-                ScrollView { Text(verbatim: message).font(.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                    .frame(maxHeight: 100)
+
+            if library.state.entries.isEmpty {
+                Text(verbatim: L10n.string(.lutEmpty))
+                    .foregroundStyle(.secondary)
             }
-            HStack { Spacer(); Button(L10n.string(.lutDone)) { dismiss() }.keyboardShortcut(.cancelAction) }
+
+            if let message = library.message {
+                ScrollView {
+                    Text(verbatim: message)
+                        .font(.caption)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 100)
+            }
+
+            HStack {
+                Spacer()
+                Button(L10n.string(.lutDone)) {
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
+            }
         }
-        .padding(20).frame(width: 560, height: 480)
+        .padding(20)
+        .frame(width: 560, height: 480)
     }
 
     private func selectImport(folder: Bool) {
@@ -127,7 +173,11 @@ private struct LUTLibraryView: View {
         panel.canChooseDirectories = folder
         panel.canChooseFiles = !folder
         panel.allowsMultipleSelection = true
-        if !folder { panel.allowedContentTypes = [UTType(filenameExtension: "cube") ?? .data] }
-        if panel.runModal() == .OK { library.importFiles(panel.urls) }
+        if !folder {
+            panel.allowedContentTypes = [UTType(filenameExtension: "cube") ?? .data]
+        }
+        if panel.runModal() == .OK {
+            library.importFiles(panel.urls)
+        }
     }
 }

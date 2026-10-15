@@ -54,6 +54,13 @@
 "action.cancel" = "Cancel";
 "action.revealInFinder" = "Show in Finder";
 
+"summary.finished" = "Conversion finished";
+"summary.cancelled" = "Conversion cancelled";
+"summary.converted" = "%d converted";
+"summary.skipped" = "%d skipped";
+"summary.failed" = "%d failed";
+"summary.duration" = "took %@";
+
 "card.detected" = "Card “%@” inserted";
 "card.summary" = "%d NEV clips · %@";
 "card.added" = "Added";
@@ -103,6 +110,8 @@
 "media.previous" = "Previous";
 "media.next" = "Next";
 "media.addSelected" = "Add to Convert";
+"media.addAll" = "Add All (%d)";
+"media.converted" = "Converted";
 "media.proxyLabel" = "Proxy";
 "media.previewOriginal" = "Previewing original";
 "media.previewProxy" = "Previewing proxy: %@";

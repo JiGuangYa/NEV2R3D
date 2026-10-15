@@ -4,7 +4,10 @@ import Foundation
 package struct LUTEntry: Identifiable, Codable, Sendable, Equatable {
     package let id: String
     package let name: String
-    package var label: String { "\(name) · \(id.prefix(6))" }
+
+    package var label: String {
+        "\(name) · \(id.prefix(6))"
+    }
 }
 
 package struct LUTLibraryState: Codable, Sendable {
@@ -13,17 +16,29 @@ package struct LUTLibraryState: Codable, Sendable {
     package var enabled = false
 }
 
+package struct LUTImportResult: Sendable {
+    package let state: LUTLibraryState
+    package let addedCount: Int
+    package let duplicateCount: Int
+    package let failures: [String]
+}
+
 package actor LUTLibraryStore {
     private let directory: URL
     private var cache: [String: CubeLUT] = [:]
 
-    package init(directory: URL) { self.directory = directory }
+    package init(directory: URL) {
+        self.directory = directory
+    }
 
     package func load() throws -> LUTLibraryState {
         let url = directory.appendingPathComponent("index.json")
         guard FileManager.default.fileExists(atPath: url.path) else { return LUTLibraryState() }
+
         var state = try JSONDecoder().decode(LUTLibraryState.self, from: Data(contentsOf: url))
-        guard state.entries.allSatisfy({ $0.id.count == 64 && $0.id.allSatisfy({ "0123456789abcdef".contains($0) }) }) else { throw LUTError.invalid }
+        guard state.entries.allSatisfy({ Self.isContentID($0.id) }) else {
+            throw LUTError.invalid
+        }
         if !state.entries.contains(where: { $0.id == state.selectedID }) {
             state.selectedID = nil
             state.enabled = false
@@ -37,14 +52,12 @@ package actor LUTLibraryStore {
     }
 
     package func cube(id: String) throws -> CubeLUT {
-        if let value = cache[id] { return value }
-        let value = try CubeLUT.parse(Data(contentsOf: fileURL(id)))
-        cache = [id: value]
-        return value
-    }
-
-    private func fileURL(_ id: String) -> URL {
-        directory.appendingPathComponent(id).appendingPathExtension("cube")
+        if let cached = cache[id] {
+            return cached
+        }
+        let cube = try CubeLUT.parse(Data(contentsOf: fileURL(id)))
+        cache = [id: cube]
+        return cube
     }
 
     package func remove(_ entry: LUTEntry, state: LUTLibraryState) throws {
@@ -54,38 +67,82 @@ package actor LUTLibraryStore {
         try? FileManager.default.removeItem(at: fileURL(entry.id))
     }
 
-    package func importFiles(_ urls: [URL], state: LUTLibraryState) throws -> (LUTLibraryState, Int, Int, [String]) {
+    /// Copies valid .cube files into the library under their SHA-256, so the same LUT imported
+    /// twice is stored once and the library keeps working after the originals move.
+    package func importFiles(_ urls: [URL], state: LUTLibraryState) throws -> LUTImportResult {
         var updated = state
-        var added = 0
-        var duplicates = 0
+        var addedCount = 0
+        var duplicateCount = 0
         var failures: [String] = []
-        var files: [URL] = []
-        for url in urls {
-            if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
-                let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles], errorHandler: { url, error in
-                    failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
-                    return true
-                })
-                while let child = enumerator?.nextObject() as? URL {
-                    if child.pathExtension.lowercased() == "cube", (try? child.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true { files.append(child) }
-                }
-            } else { files.append(url) }
-        }
+
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        for url in files.sorted(by: { $0.path < $1.path }) {
+
+        for url in cubeFiles(in: urls, failures: &failures).sorted(by: { $0.path < $1.path }) {
             do {
                 let data = try Data(contentsOf: url, options: .mappedIfSafe)
                 _ = try CubeLUT.parse(data)
                 let id = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-                if updated.entries.contains(where: { $0.id == id }) { duplicates += 1; continue }
+
+                if updated.entries.contains(where: { $0.id == id }) {
+                    duplicateCount += 1
+                    continue
+                }
+
                 try data.write(to: fileURL(id), options: .atomic)
                 updated.entries.append(LUTEntry(id: id, name: url.deletingPathExtension().lastPathComponent))
-                added += 1
-            } catch { failures.append("\(url.lastPathComponent): \(error.localizedDescription)") }
+                addedCount += 1
+            } catch {
+                failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
+            }
         }
+
         updated.entries.sort { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
         try save(updated)
-        return (updated, added, duplicates, failures)
+        return LUTImportResult(
+            state: updated,
+            addedCount: addedCount,
+            duplicateCount: duplicateCount,
+            failures: failures
+        )
+    }
+
+    private func cubeFiles(in urls: [URL], failures: inout [String]) -> [URL] {
+        var files: [URL] = []
+        var enumerationFailures: [String] = []
+
+        for url in urls {
+            guard (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
+                files.append(url)
+                continue
+            }
+
+            let enumerator = FileManager.default.enumerator(
+                at: url,
+                includingPropertiesForKeys: [.isRegularFileKey],
+                options: [.skipsHiddenFiles]
+            ) { failedURL, error in
+                enumerationFailures.append("\(failedURL.lastPathComponent): \(error.localizedDescription)")
+                return true
+            }
+
+            while let child = enumerator?.nextObject() as? URL {
+                let isRegularFile = (try? child.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+                if child.pathExtension.lowercased() == "cube" && isRegularFile {
+                    files.append(child)
+                }
+            }
+        }
+
+        failures.append(contentsOf: enumerationFailures)
+        return files
+    }
+
+    private func fileURL(_ id: String) -> URL {
+        directory.appendingPathComponent(id).appendingPathExtension("cube")
+    }
+
+    private static func isContentID(_ id: String) -> Bool {
+        id.count == 64 && id.allSatisfy { "0123456789abcdef".contains($0) }
     }
 }
 
@@ -97,13 +154,27 @@ package final class LUTLibraryController: ObservableObject {
     package let store: LUTLibraryStore
     package var onChange: (() -> Void)?
 
-    package init(directory: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("com.jiguang.NEV2R3D/LUTs", isDirectory: true)) {
+    package init(directory: URL = LUTLibraryController.defaultDirectory) {
         store = LUTLibraryStore(directory: directory)
         Task {
-            do { state = try await store.load() } catch { message = error.localizedDescription }
+            do {
+                state = try await store.load()
+            } catch {
+                message = error.localizedDescription
+            }
             isBusy = false
             onChange?()
         }
+    }
+
+    package nonisolated static var defaultDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("com.jiguang.NEV2R3D/LUTs", isDirectory: true)
+    }
+
+    package func matchingEntries(_ search: String) -> [LUTEntry] {
+        guard !search.isEmpty else { return state.entries }
+        return state.entries.filter { $0.label.localizedCaseInsensitiveContains(search) }
     }
 
     package func select(_ id: String) {
@@ -121,25 +192,18 @@ package final class LUTLibraryController: ObservableObject {
         persist(updated)
     }
 
-    private func persist(_ updated: LUTLibraryState) {
-        isBusy = true
-        Task {
-            do { try await store.save(updated); state = updated; onChange?() }
-            catch { message = error.localizedDescription }
-            isBusy = false
-        }
-    }
-
     package func importFiles(_ urls: [URL]) {
         guard !isBusy else { return }
         isBusy = true
         Task {
             do {
                 let result = try await store.importFiles(urls, state: state)
-                state = result.0
-                message = L10n.string(.lutImportSummary, result.1, result.2, result.3.count)
-                    + (result.3.isEmpty ? "" : "\n" + result.3.joined(separator: "\n"))
-            } catch { message = error.localizedDescription }
+                state = result.state
+                message = L10n.string(.lutImportSummary, result.addedCount, result.duplicateCount, result.failures.count)
+                    + (result.failures.isEmpty ? "" : "\n" + result.failures.joined(separator: "\n"))
+            } catch {
+                message = error.localizedDescription
+            }
             isBusy = false
         }
     }
@@ -148,14 +212,34 @@ package final class LUTLibraryController: ObservableObject {
         guard !isBusy else { return }
         var updated = state
         updated.entries.removeAll { $0.id == entry.id }
-        if updated.selectedID == entry.id { updated.selectedID = nil; updated.enabled = false }
+        if updated.selectedID == entry.id {
+            updated.selectedID = nil
+            updated.enabled = false
+        }
+
         isBusy = true
         Task {
             do {
                 try await store.remove(entry, state: updated)
                 state = updated
                 onChange?()
-            } catch { message = error.localizedDescription }
+            } catch {
+                message = error.localizedDescription
+            }
+            isBusy = false
+        }
+    }
+
+    private func persist(_ updated: LUTLibraryState) {
+        isBusy = true
+        Task {
+            do {
+                try await store.save(updated)
+                state = updated
+                onChange?()
+            } catch {
+                message = error.localizedDescription
+            }
             isBusy = false
         }
     }

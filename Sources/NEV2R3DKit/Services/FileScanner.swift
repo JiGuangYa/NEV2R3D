@@ -5,6 +5,7 @@ public struct ScannedFile: Sendable {
     public let sourceRootURL: URL?
     public let fileSize: Int64?
     public let volumeName: String?
+    public let volumeURL: URL?
     public let creationDate: Date?
 
     public init(
@@ -12,12 +13,14 @@ public struct ScannedFile: Sendable {
         sourceRootURL: URL?,
         fileSize: Int64? = nil,
         volumeName: String? = nil,
+        volumeURL: URL? = nil,
         creationDate: Date? = nil
     ) {
         self.url = url
         self.sourceRootURL = sourceRootURL
         self.fileSize = fileSize
         self.volumeName = volumeName
+        self.volumeURL = volumeURL
         self.creationDate = creationDate
     }
 }
@@ -60,12 +63,13 @@ public enum FileScanner {
     private static func append(_ url: URL, sourceRootURL: URL?, to results: inout [ScannedFile], seenPaths: inout Set<String>) {
         let standardizedURL = url.standardizedFileURL
         guard seenPaths.insert(standardizedURL.path).inserted else { return }
-        let values = try? url.resourceValues(forKeys: [.fileSizeKey, .volumeLocalizedNameKey, .creationDateKey])
+        let values = try? url.resourceValues(forKeys: [.fileSizeKey, .volumeLocalizedNameKey, .volumeURLKey, .creationDateKey])
         results.append(ScannedFile(
             url: standardizedURL,
             sourceRootURL: sourceRootURL,
             fileSize: values?.fileSize.map(Int64.init),
             volumeName: values?.volumeLocalizedName,
+            volumeURL: values?.volume,
             creationDate: values?.creationDate
         ))
     }
