@@ -28,7 +28,7 @@ else
 fi
 APP_VERSION="${APP_VERSION:-$default_version}"
 APP_BUILD="${APP_BUILD:-$default_build}"
-ICON_MASTER="$DIST_DIR/AppIcon-1024.png"
+ICON_MASTER="$ROOT_DIR/Artwork/AppIcon.png"
 ICONSET_DIR="$DIST_DIR/AppIcon.iconset"
 APP_DIR="$DIST_DIR/$APP_NAME.app"
 DMG_STAGING_DIR="$DIST_DIR/dmg-root"
@@ -47,7 +47,7 @@ chmod +x "$APP_DIR/Contents/MacOS/$APP_NAME"
 
 supported_localizations=(${(f)"$(<"$LOCALIZATION_CODES_FILE")"})
 
-swift "$ROOT_DIR/scripts/generate_app_icon.swift" "$ICON_MASTER"
+[[ -f "$ICON_MASTER" ]] || { echo "Missing app icon: $ICON_MASTER" >&2; exit 1; }
 mkdir -p "$ICONSET_DIR"
 
 for size in 16 32 128 256 512; do
@@ -192,7 +192,7 @@ else
     "$DMG_PATH" >/dev/null
 fi
 
-rm -rf "$ICON_MASTER" "$ICONSET_DIR" "$DMG_STAGING_DIR"
+rm -rf "$ICONSET_DIR" "$DMG_STAGING_DIR"
 
 echo "Built $APP_NAME $APP_VERSION ($APP_BUILD) artifacts:"
 echo "  $APP_DIR"

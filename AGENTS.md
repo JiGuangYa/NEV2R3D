@@ -37,12 +37,13 @@ NEV2R3D/
 ├── AGENTS.md                  # project guide; CLAUDE.md only imports it
 ├── CLAUDE.md
 ├── Package.swift
+├── Artwork/
+│   └── AppIcon.png            # 1024 × 1024 app icon master
 ├── Localization/
 │   └── supported_localizations.txt
 ├── docs/
 │   └── LUT-preview.md
 ├── scripts/
-│   ├── generate_app_icon.swift
 │   └── package_release.sh
 ├── Sources/
 │   ├── NEV2R3D/
@@ -412,6 +413,8 @@ Run `scripts/package_release.sh` to produce:
 - `dist/NEV2R3D.pkg` — installer package
 
 Version numbers come from git: `CFBundleShortVersionString` is the highest `vX.Y.Z` tag reachable from HEAD, and `CFBundleVersion` is `git rev-list --count HEAD`. With no such tag they fall back to `1.0.1` / `2`. The `APP_VERSION` and `APP_BUILD` environment variables override both. Tag a release (`git tag vX.Y.Z`) before packaging it.
+
+The app icon comes from `Artwork/AppIcon.png`. It is a 1024 × 1024 RGBA image whose body follows the macOS icon grid: an 824 × 824 continuous-corner rounded rectangle, centred, with transparency around it. The script scales it into an `.iconset` and builds `AppIcon.icns` with `iconutil`.
 
 The Info.plist declares `com.nikon.nev` (imported, extension `nev`) and `public.folder` as documents the app can open with `LSHandlerRank` `Alternate`, so it appears in Open With and accepts Dock drops without becoming anyone's default.
 
