@@ -2,32 +2,52 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor
-package struct LUTToolbar: View {
+package struct LUTToggle: View {
     @ObservedObject var library: LUTLibraryController
-    @Binding var isManaging: Bool
-    @Binding var isChoosing: Bool
 
     package var body: some View {
-        HStack {
-            Toggle(L10n.string(.lutEnabled), isOn: Binding(get: { library.state.enabled }, set: { library.setEnabled($0) }))
-                .disabled(library.state.selectedID == nil || library.isBusy)
-            Button {
-                isChoosing = true
-            } label: {
-                Text(verbatim: library.state.entries.first { $0.id == library.state.selectedID }?.label ?? L10n.string(.lutSelect))
-                    .lineLimit(1).truncationMode(.middle)
-            }
-            .popover(isPresented: $isChoosing) {
-                LUTSelectionView(library: library) { isChoosing = false }
-            }
-            Spacer(minLength: 0)
-            if library.isBusy { ProgressView().controlSize(.small) }
-            Button(L10n.string(.lutManage)) { isManaging = true }
-                .sheet(isPresented: $isManaging) {
-                    LUTLibraryView(library: library)
-                }
+        Toggle(isOn: Binding(get: { library.state.enabled }, set: { library.setEnabled($0) })) {
+            Label(L10n.string(.lutEnabled), systemImage: "camera.filters")
         }
-        .buttonStyle(.bordered)
+        .toggleStyle(.button)
+        .disabled(library.state.selectedID == nil || library.isBusy)
+        .help(L10n.string(.lutEnabled))
+    }
+}
+
+@MainActor
+package struct LUTPickerButton: View {
+    @ObservedObject var library: LUTLibraryController
+    @Binding var isChoosing: Bool
+    @Binding var isManaging: Bool
+
+    package var body: some View {
+        Button {
+            isChoosing = true
+        } label: {
+            HStack(spacing: 6) {
+                if library.isBusy {
+                    ProgressView()
+                        .controlSize(.mini)
+                }
+                Text(verbatim: library.state.entries.first { $0.id == library.state.selectedID }?.label ?? L10n.string(.lutSelect))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .frame(maxWidth: 220)
+        }
+        .help(L10n.string(.lutSelect))
+        .popover(isPresented: $isChoosing) {
+            LUTSelectionView(library: library) {
+                isChoosing = false
+            } manage: {
+                isChoosing = false
+                isManaging = true
+            }
+        }
+        .sheet(isPresented: $isManaging) {
+            LUTLibraryView(library: library)
+        }
     }
 }
 
@@ -35,6 +55,7 @@ package struct LUTToolbar: View {
 private struct LUTSelectionView: View {
     @ObservedObject var library: LUTLibraryController
     var close: () -> Void
+    var manage: () -> Void
     @State private var search = ""
 
     var body: some View {
@@ -55,8 +76,12 @@ private struct LUTSelectionView: View {
                 }
             }
             if library.state.entries.isEmpty { Text(verbatim: L10n.string(.lutEmpty)) }
+            HStack {
+                Spacer()
+                Button(L10n.string(.lutManage), action: manage)
+            }
         }
-        .padding().frame(width: 360, height: 300)
+        .padding().frame(width: 360, height: 320)
     }
 }
 

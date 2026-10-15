@@ -110,20 +110,13 @@ public final class ConversionController: ObservableObject {
     }
 
     public func remove(item: ConversionItem) {
-        guard !isConverting, item.status == .pending else { return }
-        items.removeAll { $0.id == item.id }
-        assignUniqueOutputURLs()
-        refreshStoragePreflight()
+        remove(itemIDs: [item.id])
     }
 
-    public func removeItems(atOffsets offsets: IndexSet) {
+    /// Only pending items can be removed; converted, skipped and failed ones stay as a record.
+    public func remove(itemIDs: Set<UUID>) {
         guard !isConverting else { return }
-        let removableIDs = offsets
-            .compactMap { items.indices.contains($0) ? items[$0] : nil }
-            .filter { $0.status == .pending }
-            .map(\.id)
-
-        items.removeAll { removableIDs.contains($0.id) }
+        items.removeAll { itemIDs.contains($0.id) && $0.status == .pending }
         assignUniqueOutputURLs()
         refreshStoragePreflight()
     }

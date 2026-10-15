@@ -7,7 +7,7 @@ macOS utility that converts Nikon .NEV files to .R3D format for DaVinci Resolve 
 ## Tech Stack
 
 - **Language**: Swift 6.0 (strict concurrency)
-- **UI**: SwiftUI, macOS 14+ (Sonoma)
+- **UI**: SwiftUI, macOS 26+ (Tahoe) with Liquid Glass
 - **Build**: Swift Package Manager (no Xcode project)
 - **Dependencies**: None — pure Apple frameworks only
 - **Distribution**: Ad-hoc signed .app bundle via `scripts/package_release.sh`
@@ -38,27 +38,48 @@ NEV2R3D/
 ├── Package.swift
 ├── Localization/
 │   └── supported_localizations.txt
+├── docs/
+│   └── LUT-preview.md
 ├── scripts/
 │   ├── generate_app_icon.swift
 │   └── package_release.sh
-└── Sources/
-    ├── NEV2R3D/
-    │   └── NEV2R3DApp.swift
-    └── NEV2R3DKit/
-        ├── Resources/
-        │   ├── en.lproj/Localizable.strings
-        │   └── zh-Hans.lproj/Localizable.strings
-        ├── Models/
-        │   └── ConversionItem.swift
-        ├── Services/
-        │   ├── FileScanner.swift
-        │   └── FileConverter.swift
-        ├── Views/
-        │   ├── MainView.swift
-        │   ├── DropZoneView.swift
-        │   └── FileListView.swift
-        ├── ConversionController.swift
-        └── Localization.swift
+├── Sources/
+│   ├── NEV2R3D/
+│   │   └── NEV2R3DApp.swift
+│   └── NEV2R3DKit/
+│       ├── Resources/
+│       │   ├── en.lproj/Localizable.strings
+│       │   └── zh-Hans.lproj/Localizable.strings
+│       ├── Models/
+│       │   ├── ConversionItem.swift
+│       │   ├── ConversionProgress.swift
+│       │   ├── StoragePreflight.swift
+│       │   └── VideoItem.swift
+│       ├── Services/
+│       │   ├── CompletionNotifier.swift
+│       │   ├── ConversionManifestWriter.swift
+│       │   ├── CubeLUT.swift
+│       │   ├── FileConverter.swift
+│       │   ├── FileScanner.swift
+│       │   ├── LUTVideoComposition.swift
+│       │   ├── VideoPreviewResolver.swift
+│       │   └── VideoScanner.swift
+│       ├── Views/
+│       │   ├── MainView.swift           # window toolbar, 转换 / 媒体 picker
+│       │   ├── ConversionView.swift     # convert page, floating glass bar, options popover
+│       │   ├── FileListView.swift       # file Table
+│       │   ├── FileImport.swift         # open panels, window-wide drop target
+│       │   ├── MediaBrowserView.swift   # media split view and player
+│       │   ├── LUTLibraryView.swift     # LUT toolbar controls, picker, library sheet
+│       │   └── QuitConfirmation.swift
+│       ├── ConversionController.swift
+│       ├── LUTLibraryController.swift
+│       ├── MediaBrowserController.swift
+│       └── Localization.swift
+└── Tests/
+    └── NEV2R3DKitTests/
+        ├── ConversionTests.swift
+        └── LUTTests.swift
 ```
 
 ## Data Models
@@ -190,133 +211,92 @@ Settings: the output directory, `skipExisting` and `verifyAfterConversion` are s
 
 ## UI Specification
 
+The UI follows Liquid Glass (macOS 26+). Glass belongs to the control layer that floats above content — the toolbar, the bottom action bar, buttons and badges. Content (the file table, the video) fills the window edge to edge and scrolls under the glass. Prefer system components: they adopt glass, dark mode, Reduce Transparency and Increase Contrast on their own. Don't draw custom material cards, borders or backgrounds.
+
 ### Window
 
-- Title: "NEV2R3D"
-- Default size: 520 × 620
-- Minimum size: 440 × 480
-- Resizable vertically (file list grows), horizontally constrained
-- `windowResizability(.contentSize)`
-- Close window → quit app (`applicationShouldTerminateAfterLastWindowClosed` returns `true`)
+- Title: "NEV2R3D", unified toolbar (`.windowToolbarStyle(.unified)`)
+- Default size 980 × 680, minimum 760 × 520, freely resizable (`windowResizability(.contentMinSize)`)
+- Close window → quit app (`applicationShouldTerminateAfterLastWindowClosed` returns `true`); the close button is disabled while converting and ⌘Q asks first
 - No Settings window, no menu bar extras
 
-### Layout (top to bottom)
+### Toolbar
+
+- Principal: 转换 / 媒体 picker, `.pickerStyle(.tabs)` on macOS 27 and `.segmented` on macOS 26; items show title and icon
+- Convert page, trailing: ＋ menu (选择文件… / 选择文件夹…), then a group with 只看失败 (enabled once something failed) and 清空
+- Convert page subtitle: "5 个文件 · 253.8 MB · 1 个失败"
+- Media page: leading 文件夹 / 刷新; trailing LUT toggle and LUT picker (its popover also opens 管理 LUT 库), then 加入转换 (`.glassProminent`). The media page removes the window title to make room.
+- Every icon-only control has `.help` and an accessibility label
+
+### Convert Page
 
 ```
-┌──────────────────────────────────────────────────┐
-│                                                  │
-│  NEV2R3D                                         │
-│  将 NEV 文件转换为 R3D 格式用于达芬奇 RED 工作流   │
-│                                                  │
-│  ┌ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┐   │
-│  │         folder.badge.plus (SF Symbol)     │   │
-│  │                                           │   │
-│  │   拖拽 .NEV 文件或文件夹到此处              │   │
-│  │                                           │   │
-│  │    [选择文件...]      [选择文件夹...]       │   │
-│  └ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┘   │
-│                                                  │
-│  已添加 3 个文件                        [清空]    │
-│  ┌──────────────────────────────────────────┐    │
-│  │  ○  DSC_0001.NEV                48.2 MB  │    │
-│  │  ✓  DSC_0002.NEV → R3D         52.1 MB  │    │
-│  │  ⊘  DSC_0003.NEV  (已存在)      44.8 MB  │    │
-│  │  ✕  DSC_0004.NEV  (写入失败)    38.5 MB  │    │
-│  └──────────────────────────────────────────┘    │
-│                                                  │
-│  输出到: ~/Desktop/R3D_Output       [选择...]     │
-│  ☑ 跳过已存在的文件                               │
-│                                                  │
-│  ████████████░░░░░░░░░  5/12 · 240.5 MB         │
-│                                                  │
-│                                    [开始转换]     │
-└──────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────┐
+│ ● ● ●  NEV2R3D              ( 转换 | 媒体 )          (＋)  (⚠ 🗑) │
+│        5 个文件 · 253.8 MB                                        │
+├──────────────────────────────────────────────────────────────────┤
+│ 文件名          来源                 输出          状态       大小 │
+│ ○ DSC_0001.NEV  CardA/DCIM/100NIKON  DSC_0001.R3D  等待中    48 MB │
+│ ✓ DSC_0002.NEV  100NIKON             DSC_0002.R3D  已验证    54 MB │
+│ ✕ DSC_0003.NEV  100NIKON             DSC_0003.R3D  已存在… [覆盖]  │
+│                     (the table scrolls under the bar)            │
+│ ╭──────────────────────────────╮                (⚙) (开始转换) │
+│ │ 💾 ~/Movies/R3D_Output        │                                │
+│ │    需要 9.7 GB · 可用 379 GB  │                                │
+│ ╰──────────────────────────────╯                                │
+└──────────────────────────────────────────────────────────────────┘
 ```
 
-### Component Details
+While converting, the destination capsule morphs into the progress readout and 开始转换 into 取消:
 
-#### 1. Header
-
-```swift
-VStack(alignment: .leading, spacing: 8) {
-    Text("NEV2R3D").font(.largeTitle.weight(.semibold))
-    Text(subtitle).font(.title3).foregroundStyle(.secondary)
-}
+```
+│ ╭─────────────────────────────────────────────────────────╮ (取消) │
+│ │ DSC_0021.NEV · 复制中 51%   0/3 · 1.66 GB / 9.66 GB · 490 MB/秒 · 剩余约 40 秒 │
+│ │ █████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │        │
+│ ╰─────────────────────────────────────────────────────────╯        │
 ```
 
-#### 2. Drop Zone (`DropZoneView`)
+#### File Table (`FileListView`)
 
-- Rounded rectangle with dashed border (`StrokeStyle(dash: [8, 4])`)
-- Background: `.regularMaterial`
-- Center: SF Symbol `folder.badge.plus` (size 36) + instruction text
-- Below: two `.bordered` buttons — "Select Files" and "Select Folder"
-- **Drag hover state**: border color changes to `.accentColor`, background opacity increases
-- Accepts: files (`.fileURL`), filtered to `.NEV` extension + directories
-- On drop: call `controller.addFiles(urls:)`
-- "Select Files" opens `NSOpenPanel` with `allowedContentTypes: [.init(filenameExtension: "nev")!]`, `allowsMultipleSelection: true`
-- "Select Folder" opens `NSOpenPanel` with `canChooseDirectories: true`, `canChooseFiles: false`
+- SwiftUI `Table`, full width. Columns: 文件名 (status icon + name, sortable), 来源 (shortest folder path that tells same-named files apart), 输出 (primary color when renamed), 状态 (status or error text, full message in the tooltip; an inline `.glass` 覆盖 button for output conflicts), 大小 (sortable, trailing)
+- Status icons: pending `circle` (tertiary), converting `ProgressView` (mini), completed `checkmark.circle.fill` and verified `checkmark.seal.fill` (green), skipped `minus.circle.fill` (orange), failed `xmark.circle.fill` (red)
+- Multiple selection. Delete removes selected pending rows. Context menu: 覆盖 (conflicts), 在 Finder 中显示, 移除 (pending). Double-click reveals in Finder.
 
-#### 3. File List (`FileListView`)
+#### Empty State
 
-- Header row: "已添加 N 个文件" (left) + "清空" button (right, `.plain` style, only visible when items > 0)
-- Scrollable `List` with `.inset(alternatesRowBackgrounds: true)` style
-- Each row shows:
-  - Status icon (see below)
-  - Filename (`.body` font, truncated middle)
-  - Status text for non-pending items (`.caption`, `.secondary`)
-  - File size right-aligned (`.caption.monospacedDigit`, `.secondary`)
-- Status icons (SF Symbols):
-  - `.pending` → `circle` (gray)
-  - `.converting` → `progress.indicator` (spinning, accent color) — use `ProgressView().controlSize(.small)`
-  - `.completed` → `checkmark.circle.fill` (green)
-  - `.skipped` → `minus.circle.fill` (orange)
-  - `.failed` → `xmark.circle.fill` (red)
-- Right-click/swipe on pending item → remove from list
-- Empty state: show "暂无文件" centered in list area
-- The list should take up all available vertical space (flexible frame)
+- `ContentUnavailableView` with "拖拽 .NEV 文件或文件夹到此处", the app subtitle, and 选择文件… / 选择文件夹… as `.glass` buttons (a spinner while scanning)
+- The whole window accepts drops (`acceptsFileDrops(into:)`, `.onDrop(of: [.fileURL])`); while dragging, an accent `ConcentricRectangle` outline follows the window corners
 
-#### 4. Output Directory Selector
+#### Bottom Bar (`ConversionBar`)
 
-- `HStack`: label "输出到:" + truncated path + "选择..." button
-- Path display: `.caption.monospaced`, truncated head (show `...nt/R3D_Output`)
-- Default: nil (must select before converting)
-- If nil, show placeholder "请选择输出目录" in `.secondary` color
-- Below: Toggle "跳过已存在的文件" (bound to `controller.skipExisting`)
+- A `GlassEffectContainer` in a bottom `safeAreaInset`; its elements morph with `glassEffectID`
+- Destination: `.glass` capsule button with a drive icon, the path abbreviated with `~`, and "需要 … · 可用 …" (red when there isn't enough space). The tooltip shows the full path; clicking chooses the directory.
+- Options: circular `.glass` button opening a popover with switches for 跳过已存在的文件, 校验转换结果 (locked on while deleting originals) and 转换后删除原文件 (red, with a warning), plus the manifest location or error. A red dot marks a manifest error.
+- Action: 开始转换 as `.glassProminent` (⌘↩); while converting, 取消 as `.glass` (Esc)
 
-#### 5. Progress Bar
+### Media Page
 
-- Only visible during conversion (`controller.isConverting == true`)
-- `ProgressView(value:total:)` with linear style
-- Right side text: "5/12 · 240.5 MB" (completed count / total count · total size processed)
-- Animate appearance with `.transition(.opacity)`
-
-#### 6. Action Button
-
-- Primary action button, bottom-right aligned
-- States:
-  - No items or no output dir → "开始转换" disabled
-  - Ready → "开始转换" enabled, `.borderedProminent`
-  - Converting → "取消" destructive style
-  - Done → "开始转换" (re-enabled for another batch)
-- `controlSize(.large)`
+- `NavigationSplitView` with a floating glass sidebar listing clips (section header "folder · N 个视频"; proxies fold under their NEV behind a disclosure chevron)
+- Detail: `AVPlayerView` on black with `backgroundExtensionEffect()`, so the video continues, blurred, under the sidebar
+- Over the player's top trailing corner: a previous / position / next capsule (`.glassEffect(.regular.interactive())`) and a glass status badge (preview source, LUT notices or errors). AVKit keeps the top leading corner for its own controls.
+- Empty states use `ContentUnavailableView`; space, ↑ and ↓ work as shortcuts
 
 ### Interaction Flow
 
-1. User drags files/folders or uses picker → files scanned, added to list (deduplicated by source path)
-2. User selects output directory
-3. User clicks "开始转换"
-4. Files convert sequentially, status updates in real-time
+1. User drags files/folders anywhere on the window, or uses ＋ / the empty-state buttons → files scanned in the background and added (deduplicated by source path)
+2. User chooses the output directory in the bottom bar (remembered across launches)
+3. User clicks 开始转换 (⌘↩), confirming first if originals will be deleted
+4. Rows update in place; the bar shows progress, speed and time left
 5. On completion: system notification if app not focused (`UNUserNotificationCenter`)
 6. User can add more files and convert again
 
 ### Visual Style
 
-Follow the existing MacPolish style:
-- `.regularMaterial` backgrounds on cards
-- `RoundedRectangle(cornerRadius: 12, style: .continuous)` for containers
-- 20px padding on main content
-- 16px spacing between sections
-- Accent color: system default (blue)
+- Liquid Glass only on the control layer, never on table rows or the video itself
+- Standard components and glass button styles (`.glass`, `.glassProminent`) instead of custom backgrounds; no `.regularMaterial` cards or dashed borders
+- Capsules for controls; `ConcentricRectangle` for anything that follows the window corners
+- Accent color: system default; status colors green / orange / red as above
+- Check every change in both light and dark mode
 
 ## Localization
 

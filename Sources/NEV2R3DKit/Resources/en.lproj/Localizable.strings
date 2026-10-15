@@ -4,6 +4,17 @@
 "tab.convert" = "Convert";
 "tab.media" = "Media";
 
+"toolbar.add" = "Add";
+"toolbar.failedOnly" = "Show Failed Only";
+"subtitle.files" = "%d files · %@";
+"subtitle.failed" = "%d failed";
+
+"table.name" = "Name";
+"table.source" = "Source";
+"table.output" = "Output";
+"table.status" = "Status";
+"table.size" = "Size";
+
 "dropZone.hint" = "Drop .NEV files or folders here";
 "dropZone.selectFiles" = "Select Files...";
 "dropZone.selectFolder" = "Select Folder...";
@@ -32,9 +43,13 @@
 "output.verifyAfterConversion" = "Verify after conversion";
 "output.deleteOriginalAfterConversion" = "Delete original files after conversion";
 "output.verifyRequiredForDelete" = "Verification is required while deleting originals";
+"output.space" = "%@ needed · %@ free";
+"options.title" = "Options";
+"options.deleteWarning" = "Each original is permanently deleted once its copy passes verification. You'll be asked to confirm before the batch starts.";
 
 "action.start" = "Start Conversion";
 "action.cancel" = "Cancel";
+"action.revealInFinder" = "Show in Finder";
 
 "confirmDelete.title" = "Delete originals after conversion?";
 "confirmDelete.message" = "%d files will be processed. Each original is permanently deleted once its copy passes verification. This cannot be undone.";

@@ -1,6 +1,6 @@
 # LUT 预览
 
-在“选片”页点击“管理 LUT 库”，导入 `.cube` 文件或文件夹。文件夹会递归扫描；导入的副本保存在 `~/Library/Application Support/com.jiguang.NEV2R3D/LUTs`，因此原文件移走后仍可使用。
+在“媒体”页点工具栏里的 LUT 选择器，在弹出面板底部点“管理 LUT 库”，导入 `.cube` 文件或文件夹。文件夹会递归扫描；导入的副本保存在 `~/Library/Application Support/com.jiguang.NEV2R3D/LUTs`，因此原文件移走后仍可使用。
 
 使用 LUT 选择器按名称搜索并选择效果。“启用 LUT”开关用于与原始预览比较。选择和开关状态全局共用，重启后保留。删除当前 LUT 会关闭效果；删除只影响库内副本。
 

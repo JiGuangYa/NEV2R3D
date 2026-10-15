@@ -26,19 +26,19 @@ package enum LUTVideoComposition {
         let transform = try await track.load(.preferredTransform)
         let rate = try await track.load(.nominalFrameRate)
         let bounds = CGRect(origin: .zero, size: size).applying(transform)
-        let composition = AVMutableVideoComposition()
-        composition.customVideoCompositorClass = LUTCompositor.self
-        composition.renderSize = CGSize(width: abs(bounds.width), height: abs(bounds.height))
-        composition.frameDuration = CMTime(seconds: 1 / Double(rate > 0 ? rate : 30), preferredTimescale: 60000)
-        composition.sourceTrackIDForFrameTiming = track.trackID
-        composition.instructions = [LUTInstruction(
-            timeRange: CMTimeRange(start: .zero, duration: duration), trackID: track.trackID,
-            transform: transform.concatenating(CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY)),
-            cube: cube, onFailure: onFailure
-        )]
         // Leave composition color properties unset: setting them converts source pixels before the LUT.
         // The compositor tags only the finished output as Rec.709.
-        return composition
+        return AVVideoComposition(configuration: .init(
+            customVideoCompositorClass: LUTCompositor.self,
+            frameDuration: CMTime(seconds: 1 / Double(rate > 0 ? rate : 30), preferredTimescale: 60000),
+            instructions: [LUTInstruction(
+                timeRange: CMTimeRange(start: .zero, duration: duration), trackID: track.trackID,
+                transform: transform.concatenating(CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY)),
+                cube: cube, onFailure: onFailure
+            )],
+            renderSize: CGSize(width: abs(bounds.width), height: abs(bounds.height)),
+            sourceTrackIDForFrameTiming: track.trackID
+        ))
     }
 }
 

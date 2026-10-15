@@ -21,18 +21,16 @@ public struct MediaBrowserView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            header
-            folderBar
-            LUTToolbar(library: controller.lutLibrary, isManaging: $isManagingLUTs, isChoosing: $isChoosingLUT)
-            if let error = controller.lutError {
-                Text(verbatim: error).font(.caption).foregroundStyle(.red)
-            } else if controller.previewSource != nil && !controller.supportsLUT {
-                Text(verbatim: L10n.string(.lutNotApplicable)).font(.caption).foregroundStyle(.secondary)
-            }
-            browserBody
+        NavigationSplitView {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 220, ideal: 270, max: 360)
+        } detail: {
+            detail
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .toolbar(removing: .title)
+        .toolbar {
+            toolbarContent
+        }
         .background(
             MediaKeyboardShortcutView(isActive: isActive && !isManagingLUTs && !isChoosingLUT) { key in
                 handleKeyboardShortcut(key)
@@ -40,180 +38,174 @@ public struct MediaBrowserView: View {
         )
     }
 
-    private var header: some View {
-        Text(verbatim: L10n.string(.mediaTitle))
-            .font(.title2.weight(.semibold))
-            .foregroundStyle(.primary)
-    }
-
-    private var folderBar: some View {
-        HStack(spacing: 8) {
-            Text(verbatim: L10n.string(.mediaFolderLabel))
-                .font(.body.weight(.medium))
-
-            if let folderURL = controller.folderURL {
-                Text(folderURL.path(percentEncoded: false))
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.head)
-            } else {
-                Text(verbatim: L10n.string(.mediaFolderPlaceholder))
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+    @ViewBuilder
+    private var sidebar: some View {
+        if controller.folderURL == nil {
+            ContentUnavailableView {
+                Label(L10n.string(.mediaFolderPlaceholder), systemImage: "folder")
+            } actions: {
+                Button(L10n.string(.mediaSelectFolder)) {
+                    selectFolder()
+                }
+                .buttonStyle(.glass)
             }
-
-            Spacer(minLength: 8)
-
+        } else if controller.visibleVideos.isEmpty {
             if controller.isScanning {
                 ProgressView()
-                    .controlSize(.small)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ContentUnavailableView(L10n.string(.mediaEmpty), systemImage: "film")
             }
+        } else {
+            List(selection: selection) {
+                Section {
+                    ForEach(controller.visibleVideos) { video in
+                        MediaVideoRow(
+                            video: video,
+                            proxyVideo: controller.proxyVideo(for: video),
+                            isExpanded: expandedVideoIDs.contains(video.id)
+                        ) {
+                            toggleProxyExpansion(for: video)
+                        }
+                        .tag(video.id)
+                    }
+                } header: {
+                    Text(verbatim: listHeader)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            .listStyle(.sidebar)
+        }
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        if controller.selectedVideo == nil {
+            ContentUnavailableView(L10n.string(.mediaNoSelection), systemImage: "film")
+        } else {
+            ZStack {
+                PlayerPreviewView(player: controller.player)
+                    .background(Color.black)
+                    .backgroundExtensionEffect()
+
+                // Top trailing: AVPlayerView keeps its own controls in the top-leading corner.
+                VStack(alignment: .trailing, spacing: 8) {
+                    clipNavigation
+                    previewStatusBadge
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+
+                if controller.isLoadingPreview {
+                    ProgressView()
+                        .controlSize(.large)
+                        .padding(18)
+                        .glassEffect(.regular, in: .circle)
+                }
+            }
+        }
+    }
+
+    private var clipNavigation: some View {
+        HStack(spacing: 4) {
+            Button {
+                controller.selectPrevious()
+            } label: {
+                Image(systemName: "chevron.up")
+                    .frame(width: 24, height: 24)
+            }
+            .disabled(!controller.canSelectPrevious)
+            .help(L10n.string(.mediaPrevious))
+            .accessibilityLabel(L10n.string(.mediaPrevious))
+
+            Text(verbatim: positionText)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+
+            Button {
+                controller.selectNext()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .frame(width: 24, height: 24)
+            }
+            .disabled(!controller.canSelectNext)
+            .help(L10n.string(.mediaNext))
+            .accessibilityLabel(L10n.string(.mediaNext))
+        }
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .glassEffect(.regular.interactive(), in: .capsule)
+    }
+
+    private var previewStatusBadge: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label {
+                Text(verbatim: previewStatusText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            } icon: {
+                Image(systemName: previewStatusIcon)
+            }
+
+            if let error = controller.lutError {
+                Text(verbatim: error)
+                    .foregroundStyle(.red)
+            } else if controller.previewSource != nil && !controller.supportsLUT {
+                Text(verbatim: L10n.string(.lutNotApplicable))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.caption)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItemGroup(placement: .navigation) {
+            Button {
+                selectFolder()
+            } label: {
+                Label(L10n.string(.mediaSelectFolder), systemImage: "folder")
+            }
+            .help(controller.folderURL?.path(percentEncoded: false) ?? L10n.string(.mediaSelectFolder))
 
             Button {
                 Task {
                     await controller.refresh()
                 }
             } label: {
-                Image(systemName: "arrow.clockwise")
+                Label(L10n.string(.mediaRefresh), systemImage: "arrow.clockwise")
             }
-            .buttonStyle(.bordered)
             .help(L10n.string(.mediaRefresh))
             .disabled(controller.folderURL == nil || controller.isScanning)
-
-            Button(L10n.string(.mediaSelectFolder)) {
-                selectFolder()
-            }
-            .buttonStyle(.bordered)
         }
-    }
 
-    @ViewBuilder
-    private var browserBody: some View {
-        if controller.folderURL == nil {
-            emptyState(text: L10n.string(.mediaFolderPlaceholder), systemImage: "folder")
-        } else if controller.visibleVideos.isEmpty && !controller.isScanning {
-            emptyState(text: L10n.string(.mediaEmpty), systemImage: "film")
-        } else {
-            HStack(spacing: 14) {
-                clipList
-                    .frame(width: 270)
-
-                VStack(spacing: 10) {
-                    previewPane
-                    previewStatus
-                    controlBar
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .frame(maxHeight: .infinity)
+        ToolbarItemGroup(placement: .primaryAction) {
+            LUTToggle(library: controller.lutLibrary)
+            LUTPickerButton(
+                library: controller.lutLibrary,
+                isChoosing: $isChoosingLUT,
+                isManaging: $isManagingLUTs
+            )
         }
-    }
 
-    private var clipList: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: L10n.string(.mediaCount, controller.visibleVideos.count))
-                .font(.body.weight(.medium))
+        ToolbarSpacer(.fixed, placement: .primaryAction)
 
-            List(selection: selection) {
-                ForEach(controller.visibleVideos) { video in
-                    let proxyVideo = controller.proxyVideo(for: video)
-                    MediaVideoRow(
-                        video: video,
-                        proxyVideo: proxyVideo,
-                        isExpanded: expandedVideoIDs.contains(video.id)
-                    ) {
-                        toggleProxyExpansion(for: video)
-                    }
-                    .tag(video.id)
-                }
-            }
-            .listStyle(.inset(alternatesRowBackgrounds: true))
-        }
-        .frame(maxHeight: .infinity)
-    }
-
-    private var previewPane: some View {
-        ZStack {
-            Rectangle()
-                .fill(Color.black)
-
-            if controller.selectedVideo == nil {
-                VStack(spacing: 10) {
-                    Image(systemName: "film")
-                        .font(.system(size: 34))
-                    Text(verbatim: L10n.string(.mediaNoSelection))
-                        .font(.body)
-                }
-                .foregroundStyle(.secondary)
-            } else {
-                PlayerPreviewView(player: controller.player)
-
-                if controller.isLoadingPreview {
-                    ProgressView()
-                        .controlSize(.large)
-                        .padding(16)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                }
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color.secondary.opacity(0.2))
-        )
-        .aspectRatio(16 / 9, contentMode: .fit)
-        .frame(maxWidth: .infinity, minHeight: 320)
-    }
-
-    private var previewStatus: some View {
-        HStack {
-            Image(systemName: previewStatusIcon)
-                .frame(width: 16)
-
-            Text(verbatim: previewStatusText)
-                .lineLimit(1)
-                .truncationMode(.middle)
-
-            Spacer()
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-    }
-
-    private var controlBar: some View {
-        HStack(spacing: 10) {
+        ToolbarItem(placement: .primaryAction) {
             Button {
-                controller.selectPrevious()
-            } label: {
-                Label(L10n.string(.mediaPrevious), systemImage: "chevron.left")
-            }
-            .buttonStyle(.bordered)
-            .disabled(!controller.canSelectPrevious)
-
-            Text(positionText)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 64)
-
-            Button {
-                controller.selectNext()
-            } label: {
-                Label(L10n.string(.mediaNext), systemImage: "chevron.right")
-            }
-            .buttonStyle(.bordered)
-            .disabled(!controller.canSelectNext)
-
-            Spacer()
-
-            if let selectedVideo = controller.selectedVideo, selectedVideo.isConvertibleSource {
-                Button {
+                if let selectedVideo = controller.selectedVideo {
                     addToConversion([selectedVideo.url])
-                } label: {
-                    Label(L10n.string(.mediaAddSelected), systemImage: "plus")
                 }
-                .buttonStyle(.borderedProminent)
+            } label: {
+                Label(L10n.string(.mediaAddSelected), systemImage: "plus")
+                    .labelStyle(.titleAndIcon)
             }
+            .buttonStyle(.glassProminent)
+            .disabled(controller.selectedVideo?.isConvertibleSource != true)
         }
     }
 
@@ -225,12 +217,15 @@ public struct MediaBrowserView: View {
         }
     }
 
-    private var positionText: String {
-        guard let selectedIndex = controller.selectedIndex, !controller.visibleVideos.isEmpty else {
-            return L10n.string(.progressFormat, 0, controller.visibleVideos.count)
-        }
+    private var listHeader: String {
+        let count = L10n.string(.mediaCount, controller.visibleVideos.count)
+        guard let folderURL = controller.folderURL else { return count }
+        return "\(folderURL.lastPathComponent) · \(count)"
+    }
 
-        return L10n.string(.progressFormat, selectedIndex + 1, controller.visibleVideos.count)
+    private var positionText: String {
+        let index = controller.selectedIndex.map { $0 + 1 } ?? 0
+        return L10n.string(.progressFormat, index, controller.visibleVideos.count)
     }
 
     private var previewStatusText: String {
@@ -267,22 +262,6 @@ public struct MediaBrowserView: View {
         case .temporaryR3D:
             return "link"
         }
-    }
-
-    private func emptyState(text: String, systemImage: String) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(.regularMaterial)
-
-            VStack(spacing: 10) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 34))
-                Text(verbatim: text)
-                    .font(.body)
-            }
-            .foregroundStyle(.tertiary)
-        }
-        .frame(maxWidth: .infinity, minHeight: 360, maxHeight: .infinity)
     }
 
     private func selectFolder() {

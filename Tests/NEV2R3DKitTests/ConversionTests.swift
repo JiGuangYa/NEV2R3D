@@ -373,6 +373,22 @@ final class ConversionTests: XCTestCase {
         XCTAssertEqual(leftovers, [])
     }
 
+    @MainActor
+    func testRemovingSelectedItemsKeepsFinishedOnes() async throws {
+        for name in ["DSC_0001.NEV", "DSC_0002.NEV", "DSC_0003.NEV"] {
+            try write(randomData(count: 1024), to: root.appendingPathComponent("A/\(name)"))
+        }
+        let controller = try makeController()
+        await controller.addFiles(urls: [root.appendingPathComponent("A/DSC_0001.NEV")])
+        await controller.startConversion()
+        await controller.addFiles(urls: [root.appendingPathComponent("A")])
+        XCTAssertEqual(controller.items.map(\.status), [.verified, .pending, .pending])
+
+        controller.remove(itemIDs: Set(controller.items.prefix(2).map(\.id)))
+
+        XCTAssertEqual(controller.items.map(\.fileName), ["DSC_0001.NEV", "DSC_0003.NEV"])
+    }
+
     // MARK: - Progress
 
     func testCopyReportsByteProgress() throws {

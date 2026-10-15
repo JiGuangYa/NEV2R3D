@@ -35,6 +35,10 @@ public struct ConversionItem: Identifiable, Sendable {
         )
     }
 
+    package var fileName: String {
+        sourceURL.lastPathComponent
+    }
+
     package var isRenamed: Bool {
         outputURL.deletingPathExtension().lastPathComponent != sourceURL.deletingPathExtension().lastPathComponent
     }

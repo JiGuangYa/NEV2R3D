@@ -14,7 +14,8 @@ struct NEV2R3DApp: App {
                     appDelegate.controller = controller
                 }
         }
-        .windowResizability(.contentSize)
+        .windowToolbarStyle(.unified)
+        .windowResizability(.contentMinSize)
         .defaultSize(width: WindowMetrics.defaultWidth, height: WindowMetrics.defaultHeight)
         .commands {
             CommandGroup(replacing: .appSettings) {}

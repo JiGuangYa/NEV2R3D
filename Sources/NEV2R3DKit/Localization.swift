@@ -19,11 +19,10 @@ public enum ConversionStatus: String, Sendable {
 }
 
 package enum WindowMetrics {
-    package static let defaultWidth: CGFloat = 920
+    package static let defaultWidth: CGFloat = 980
     package static let defaultHeight: CGFloat = 680
-    package static let minimumWidth: CGFloat = 720
-    package static let minimumHeight: CGFloat = 560
-    package static let maximumWidth: CGFloat = 1180
+    package static let minimumWidth: CGFloat = 760
+    package static let minimumHeight: CGFloat = 520
 }
 
 package enum LocalizationKey: String, CaseIterable {
@@ -48,6 +47,17 @@ package enum LocalizationKey: String, CaseIterable {
 
     case tabConvert = "tab.convert"
     case tabMedia = "tab.media"
+
+    case toolbarAdd = "toolbar.add"
+    case toolbarFailedOnly = "toolbar.failedOnly"
+    case subtitleFiles = "subtitle.files"
+    case subtitleFailed = "subtitle.failed"
+
+    case tableName = "table.name"
+    case tableSource = "table.source"
+    case tableOutput = "table.output"
+    case tableStatus = "table.status"
+    case tableSize = "table.size"
 
     case dropZoneHint = "dropZone.hint"
     case dropZoneSelectFiles = "dropZone.selectFiles"
@@ -77,9 +87,13 @@ package enum LocalizationKey: String, CaseIterable {
     case outputVerifyAfterConversion = "output.verifyAfterConversion"
     case outputDeleteOriginalAfterConversion = "output.deleteOriginalAfterConversion"
     case outputVerifyRequiredForDelete = "output.verifyRequiredForDelete"
+    case outputSpace = "output.space"
+    case optionsTitle = "options.title"
+    case optionsDeleteWarning = "options.deleteWarning"
 
     case actionStart = "action.start"
     case actionCancel = "action.cancel"
+    case actionRevealInFinder = "action.revealInFinder"
 
     case confirmDeleteTitle = "confirmDelete.title"
     case confirmDeleteMessage = "confirmDelete.message"

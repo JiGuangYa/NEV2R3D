@@ -6,7 +6,7 @@ let package = Package(
     name: "NEV2R3D",
     defaultLocalization: "en",
     platforms: [
-        .macOS(.v14)
+        .macOS("26.0")
     ],
     products: [
         .executable(
