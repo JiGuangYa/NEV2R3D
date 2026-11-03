@@ -3,12 +3,14 @@ import SwiftUI
 @MainActor
 public struct MainView: View {
     @ObservedObject private var controller: ConversionController
+    @ObservedObject private var updater: UpdateController
     @StateObject private var mediaBrowserController: MediaBrowserController
     @StateObject private var cardMonitor: CardMonitor
     @State private var selectedTab: MainTab = .convert
 
-    public init(controller: ConversionController) {
+    public init(controller: ConversionController, updater: UpdateController) {
         _controller = ObservedObject(wrappedValue: controller)
+        _updater = ObservedObject(wrappedValue: updater)
         _mediaBrowserController = StateObject(wrappedValue: MediaBrowserController())
         _cardMonitor = StateObject(wrappedValue: CardMonitor())
     }
@@ -17,7 +19,7 @@ public struct MainView: View {
         Group {
             switch selectedTab {
             case .convert:
-                ConversionView(controller: controller, cardMonitor: cardMonitor)
+                ConversionView(controller: controller, cardMonitor: cardMonitor, updater: updater)
             case .media:
                 MediaBrowserView(
                     controller: mediaBrowserController,

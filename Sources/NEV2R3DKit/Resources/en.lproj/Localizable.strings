@@ -112,6 +112,22 @@
 "notification.title" = "Conversion Complete";
 "notification.body" = "%d files converted successfully";
 
+"update.check" = "Check for Updates…";
+"update.ready" = "NEV2R3D %@ is ready";
+"update.readyDetail" = "Installs when you quit · current version %@";
+"update.passwordDetail" = "Installing asks for an administrator password · current version %@";
+"update.restart" = "Restart to Update";
+"update.later" = "Later";
+"update.readyMessage" = "Restart now to finish updating? Otherwise the update installs when you quit NEV2R3D.";
+"update.readyPasswordMessage" = "Restart now to finish updating? Installing asks for an administrator password.";
+"update.upToDateTitle" = "NEV2R3D is up to date";
+"update.upToDateMessage" = "Version %@ is the latest.";
+"update.failedTitle" = "Couldn't Update NEV2R3D";
+"update.moveToApplications" = "Move NEV2R3D to the Applications folder, then check again.";
+"update.invalidSignature" = "The update isn't signed with NEV2R3D's key, so it wasn't installed.";
+"update.invalidArchive" = "The update package is damaged or isn't a newer NEV2R3D.";
+"update.installFailed" = "Couldn't replace the app: %@";
+
 "media.folderPlaceholder" = "Select a video folder";
 "media.selectFolder" = "Browse...";
 "media.refresh" = "Refresh";

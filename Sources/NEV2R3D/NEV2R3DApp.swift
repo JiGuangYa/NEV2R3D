@@ -6,12 +6,15 @@ import SwiftUI
 struct NEV2R3DApp: App {
     @NSApplicationDelegateAdaptor(NEV2R3DAppDelegate.self) private var appDelegate
     @StateObject private var controller = ConversionController()
+    @StateObject private var updater = UpdateController()
 
     var body: some Scene {
         Window(L10n.string(.appTitle), id: "main") {
-            MainView(controller: controller)
+            MainView(controller: controller, updater: updater)
                 .onAppear {
                     appDelegate.controller = controller
+                    appDelegate.updater = updater
+                    updater.start()
                 }
         }
         .windowToolbarStyle(.unified)
@@ -19,6 +22,12 @@ struct NEV2R3DApp: App {
         .defaultSize(width: WindowMetrics.defaultWidth, height: WindowMetrics.defaultHeight)
         .commands {
             CommandGroup(replacing: .appSettings) {}
+            CommandGroup(after: .appInfo) {
+                Button(L10n.string(.updateCheck)) {
+                    updater.checkForUpdates()
+                }
+                .disabled(!updater.isEnabled || updater.isChecking)
+            }
             MainTabCommands()
             CommandGroup(replacing: .newItem) {
                 Button(L10n.string(.dropZoneSelectFiles)) {
@@ -48,6 +57,7 @@ final class NEV2R3DAppDelegate: NSObject, NSApplicationDelegate {
             addPendingOpenedFiles()
         }
     }
+    weak var updater: UpdateController?
 
     // Files opened from Finder or dropped on the Dock icon can arrive before the window exists.
     private var pendingOpenedFiles: [URL] = []
@@ -76,6 +86,7 @@ final class NEV2R3DAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         MediaBrowserController.removeTemporaryPreviewLinks()
+        updater?.installReadyUpdateOnQuit()
     }
 
     // Cancelling first lets the running copy remove its partial file before the app exits.

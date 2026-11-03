@@ -4,13 +4,15 @@ import SwiftUI
 package struct ConversionView: View {
     @ObservedObject private var controller: ConversionController
     @ObservedObject private var cardMonitor: CardMonitor
+    @ObservedObject private var updater: UpdateController
     @State private var showsFailedOnly = false
     @State private var isConfirmingDeleteOriginal = false
     @State private var overwriteCandidate: ConversionItem?
 
-    package init(controller: ConversionController, cardMonitor: CardMonitor) {
+    package init(controller: ConversionController, cardMonitor: CardMonitor, updater: UpdateController) {
         _controller = ObservedObject(wrappedValue: controller)
         _cardMonitor = ObservedObject(wrappedValue: cardMonitor)
+        _updater = ObservedObject(wrappedValue: updater)
     }
 
     package var body: some View {
@@ -28,6 +30,7 @@ package struct ConversionView: View {
             cardBanners
                 .animation(.smooth(duration: 0.3), value: cardMonitor.cards)
                 .animation(.smooth(duration: 0.3), value: controller.lastBatchSummary)
+                .animation(.smooth(duration: 0.3), value: visibleUpdate)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ConversionBar(controller: controller, cardMonitor: cardMonitor) {
@@ -120,8 +123,22 @@ package struct ConversionView: View {
 
     @ViewBuilder
     private var cardBanners: some View {
-        if !cardMonitor.cards.isEmpty || cardMonitor.errorMessage != nil || controller.lastBatchSummary != nil {
+        if !cardMonitor.cards.isEmpty || cardMonitor.errorMessage != nil || controller.lastBatchSummary != nil
+            || visibleUpdate != nil {
             VStack(spacing: 8) {
+                if let update = visibleUpdate {
+                    UpdateBanner(
+                        update: update,
+                        currentVersion: updater.currentVersion,
+                        needsPassword: updater.needsPassword,
+                        canRestart: !controller.isConverting
+                    ) {
+                        updater.restartToUpdate()
+                    } dismiss: {
+                        updater.isBannerDismissed = true
+                    }
+                }
+
                 if let summary = controller.lastBatchSummary, !controller.isConverting {
                     BatchSummaryBanner(summary: summary) {
                         NSWorkspace.shared.activateFileViewerSelecting([summary.outputDirectory])
@@ -172,6 +189,10 @@ package struct ConversionView: View {
             .padding(.bottom, 4)
             .transition(.move(edge: .top).combined(with: .opacity))
         }
+    }
+
+    private var visibleUpdate: StagedUpdate? {
+        updater.isBannerDismissed ? nil : updater.readyUpdate
     }
 
     private var failedCount: Int {

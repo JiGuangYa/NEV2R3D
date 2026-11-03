@@ -112,6 +112,22 @@
 "notification.title" = "转换完成";
 "notification.body" = "已成功转换 %d 个文件";
 
+"update.check" = "检查更新…";
+"update.ready" = "NEV2R3D %@ 已下载";
+"update.readyDetail" = "退出时自动安装 · 当前版本 %@";
+"update.passwordDetail" = "安装时需要管理员密码 · 当前版本 %@";
+"update.restart" = "重新启动以更新";
+"update.later" = "稍后";
+"update.readyMessage" = "现在重新启动以完成更新吗？否则会在退出 NEV2R3D 时自动安装。";
+"update.readyPasswordMessage" = "现在重新启动以完成更新吗？安装时需要输入管理员密码。";
+"update.upToDateTitle" = "NEV2R3D 已是最新版本";
+"update.upToDateMessage" = "%@ 是目前的最新版本。";
+"update.failedTitle" = "更新失败";
+"update.moveToApplications" = "请先把 NEV2R3D 移到「应用程序」文件夹，再检查更新。";
+"update.invalidSignature" = "更新包的签名与 NEV2R3D 的密钥不符，已拒绝安装。";
+"update.invalidArchive" = "更新包已损坏，或不是更新版本的 NEV2R3D。";
+"update.installFailed" = "无法替换应用：%@";
+
 "media.folderPlaceholder" = "请选择视频文件夹";
 "media.selectFolder" = "浏览...";
 "media.refresh" = "刷新";

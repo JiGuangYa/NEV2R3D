@@ -10,7 +10,7 @@ macOS utility that converts Nikon .NEV files to .R3D format for DaVinci Resolve 
 - **UI**: SwiftUI, macOS 26+ (Tahoe) with Liquid Glass
 - **Build**: Swift Package Manager (no Xcode project)
 - **Dependencies**: None — pure Apple frameworks only
-- **Distribution**: Ad-hoc signed .app bundle via `scripts/package_release.sh`
+- **Distribution**: Ad-hoc signed .app bundle via `scripts/package_release.sh`; installed copies update themselves from apps.jiguang.fun (`scripts/publish_update.sh`)
 
 ## Architecture
 
@@ -44,7 +44,9 @@ NEV2R3D/
 ├── docs/
 │   └── LUT-preview.md
 ├── scripts/
-│   └── package_release.sh
+│   ├── package_release.sh
+│   ├── publish_update.sh      # uploads the signed update to the update server
+│   └── update_signing.swift   # Ed25519 update-signing key in the login keychain
 ├── Sources/
 │   ├── NEV2R3D/
 │   │   └── NEV2R3DApp.swift
@@ -57,6 +59,7 @@ NEV2R3D/
 │       │   ├── ConversionProgress.swift
 │       │   ├── OutputLayout.swift
 │       │   ├── StoragePreflight.swift
+│       │   ├── UpdateManifest.swift
 │       │   └── VideoItem.swift
 │       ├── Services/
 │       │   ├── CompletionNotifier.swift
@@ -65,6 +68,7 @@ NEV2R3D/
 │       │   ├── FileConverter.swift
 │       │   ├── FileScanner.swift
 │       │   ├── LUTVideoComposition.swift
+│       │   ├── UpdateInstaller.swift
 │       │   ├── VideoPreviewResolver.swift
 │       │   ├── VideoScanner.swift
 │       │   └── VideoThumbnailProvider.swift
@@ -75,17 +79,20 @@ NEV2R3D/
 │       │   ├── FileImport.swift         # open panels, window-wide drop target
 │       │   ├── MediaBrowserView.swift   # media split view and player
 │       │   ├── LUTLibraryView.swift     # LUT toolbar controls, picker, library sheet
-│       │   └── QuitConfirmation.swift
+│       │   ├── QuitConfirmation.swift
+│       │   └── UpdateBanner.swift       # update-ready banner and update alerts
 │       ├── CardMonitor.swift            # memory-card detection, inspection and eject
 │       ├── ConversionController.swift
 │       ├── LUTLibraryController.swift
 │       ├── MediaBrowserController.swift
+│       ├── UpdateController.swift       # update checks, download, install on quit / restart
 │       └── Localization.swift
 └── Tests/
     └── NEV2R3DKitTests/
         ├── ConversionTests.swift
         ├── LUTTests.swift
-        └── ThumbnailTests.swift
+        ├── ThumbnailTests.swift
+        └── UpdateTests.swift
 ```
 
 ## Data Models
@@ -238,6 +245,14 @@ The manifest (`NEV2R3D_manifest.csv` in the output directory) gets one row per p
 
 Media previews may hard-link NEV files into `$TMPDIR/NEV2R3DPreview`; that folder is removed at launch and at quit so the links never keep a deleted original's space in use.
 
+### Automatic updates
+
+`UpdateController` fetches `https://apps.jiguang.fun/updates/nev2r3d/update.json` (`UpdateManifest`: version, build, minimum system, archive name, length, Ed25519 signature, notes) 5 s after launch and every 4 hours. A manifest whose `build` is higher than the running `CFBundleVersion` gets its zip downloaded into `~/Library/Caches/com.jiguang.NEV2R3D/Updates`. `UpdateInstaller.stage` accepts it only when the length and signature match the public key compiled into the app (`UpdateConfiguration.publicKey`) and the unpacked app has this bundle ID, exactly the manifest's build (higher than the running one) and a valid code signature. The staged app is swapped in with one `renamex_np(RENAME_SWAP)` next to the installed one, so the app is never missing or half-written:
+- on quit (`applicationWillTerminate`), silently, unless the installed copy belongs to root (installed from the .pkg)
+- from 重新启动以更新 in the banner or the alert after 检查更新…, which relaunches it; a root-owned copy is replaced through an administrator password prompt, after which it belongs to the user
+
+Only a packaged `.app` checks for updates; one run from the disk image or translocated by Gatekeeper reports that it must be moved to Applications. Automatic checks fail silently; 检查更新… reports errors, "up to date", or offers to restart. The staging folder is cleared at every launch. `-UpdateFeedURL <url>` on the command line points a packaged app at another feed (HTTPS, or HTTP on localhost) for testing; updates still need the real signature.
+
 ## UI Specification
 
 The UI follows Liquid Glass (macOS 26+). Glass belongs to the control layer that floats above content — the toolbar, the bottom action bar, buttons and badges. Content (the file table, the video) fills the window edge to edge and scrolls under the glass. Prefer system components: they adopt glass, dark mode, Reduce Transparency and Increase Contrast on their own. Don't draw custom material cards, borders or backgrounds.
@@ -249,6 +264,7 @@ The UI follows Liquid Glass (macOS 26+). Glass belongs to the control layer that
 - A single `Window` scene (no ⌘N second window). Close window → quit app (`applicationShouldTerminateAfterLastWindowClosed` returns `true`); the close button is disabled while converting and ⌘Q asks first
 - File menu: 选择文件… (⌘O) and 选择文件夹… (⇧⌘O) replace "New"
 - View menu: 转换 (⌘1) and 媒体 (⌘2) switch pages (`MainTabCommands`, through a focused scene value)
+- App menu: 检查更新… after About (disabled while a check runs and in unpackaged builds)
 - Files and folders opened from Finder ("Open With") or dropped on the Dock icon are added to the list (`application(_:open:)`, queued until the window exists)
 - No Settings window, no menu bar extras
 
@@ -320,6 +336,10 @@ While converting, the destination capsule morphs into the progress readout and �
 
 - In a top `safeAreaInset`: one glass capsule per detected card — "检测到存储卡「NAME」", "N 个 NEV · size" — followed by 加入转换 (`.glassProminent`, becomes "已加入"), 推出 (`.glass`, disabled while converting) and a circular dismiss button
 - Eject errors appear below as a red glass capsule; tapping it clears it
+
+#### Update Banner
+
+- When an update is downloaded and verified, a glass capsule at the top: "NEV2R3D 1.3.0 已下载", "退出时自动安装 · 当前版本 1.2.1" (or "安装时需要管理员密码…"), the release notes as its tooltip, then 重新启动以更新 (`.glassProminent`, disabled while converting) and a dismiss button. Dismissing only hides it; the update still installs on quit
 
 ### Media Page
 
@@ -419,6 +439,18 @@ The app icon comes from `Artwork/AppIcon.png`. It is a 1024 × 1024 RGBA image w
 The Info.plist declares `com.nikon.nev` (imported, extension `nev`) and `public.folder` as documents the app can open with `LSHandlerRank` `Alternate`, so it appears in Open With and accepts Dock drops without becoming anyone's default.
 
 Bundle ID: `com.jiguang.NEV2R3D`
+
+### Publishing an update
+
+```bash
+git tag vX.Y.Z
+scripts/package_release.sh
+scripts/publish_update.sh [release-notes.txt]
+```
+
+`publish_update.sh` checks that `dist/NEV2R3D.zip` holds the packaged build, that a `vX.Y.Z` tag exists, that the keychain's signing key matches `UpdateConfiguration.publicKey`, and that the build is newer than the published one. It signs the zip with `scripts/update_signing.swift`, uploads it as `NEV2R3D-<version>-<build>.zip` to `root@64.81.112.34:/var/www/updates/nev2r3d/`, then renames `update.json` into place and checks what the server serves. nginx serves `/updates/` from `/var/www/updates` (config in `../jiguang-apps/deploy/nginx/apps.jiguang.fun.conf`): `update.json` uncached, zips cached for a year.
+
+The signing key exists only in this Mac's login keychain ("NEV2R3D update signing"). Back it up: without it no installed copy accepts another update, and a new key means reinstalling every copy by hand. Copies older than the first updater build (1.2.1 and earlier) have to be installed by hand once.
 
 ## Coding Conventions
 
