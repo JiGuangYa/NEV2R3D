@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 
 package struct DetectedCard: Identifiable, Sendable, Equatable {
     package let volumeURL: URL
@@ -39,12 +40,13 @@ package enum CardInspector {
 /// Watches for memory cards being inserted so their clips can be added in one click, and ejects
 /// them afterwards.
 @MainActor
-package final class CardMonitor: ObservableObject {
-    @Published package private(set) var cards: [DetectedCard] = []
-    @Published package private(set) var importedCardIDs: Set<URL> = []
-    @Published package private(set) var ejectingCardID: URL?
-    @Published package var errorMessage: String?
-    @Published package var isEnabled: Bool {
+@Observable
+package final class CardMonitor {
+    package private(set) var cards: [DetectedCard] = []
+    package private(set) var importedCardIDs: Set<URL> = []
+    package private(set) var ejectingCardID: URL?
+    package var errorMessage: String?
+    package var isEnabled: Bool {
         didSet {
             defaults.set(isEnabled, forKey: Self.enabledKey)
             if isEnabled {

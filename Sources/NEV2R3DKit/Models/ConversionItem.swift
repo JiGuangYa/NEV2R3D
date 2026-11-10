@@ -1,6 +1,6 @@
 import Foundation
 
-public struct ConversionItem: Identifiable, Sendable {
+public struct ConversionItem: Identifiable, Sendable, Equatable {
     public let id: UUID
     public let sourceURL: URL
     public let sourceRootURL: URL?

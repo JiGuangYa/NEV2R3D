@@ -1,6 +1,6 @@
 import Foundation
 
-public struct StoragePreflight: Sendable {
+public struct StoragePreflight: Sendable, Equatable {
     public let requiredBytes: Int64
     public let availableBytes: Int64?
     public let totalBytes: Int64?

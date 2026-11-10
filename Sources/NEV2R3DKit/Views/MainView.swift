@@ -2,17 +2,15 @@ import SwiftUI
 
 @MainActor
 public struct MainView: View {
-    @ObservedObject private var controller: ConversionController
-    @ObservedObject private var updater: UpdateController
-    @StateObject private var mediaBrowserController: MediaBrowserController
-    @StateObject private var cardMonitor: CardMonitor
+    private let controller: ConversionController
+    private let updater: UpdateController
+    @State private var mediaBrowserController = MediaBrowserController()
+    @State private var cardMonitor = CardMonitor()
     @State private var selectedTab: MainTab = .convert
 
     public init(controller: ConversionController, updater: UpdateController) {
-        _controller = ObservedObject(wrappedValue: controller)
-        _updater = ObservedObject(wrappedValue: updater)
-        _mediaBrowserController = StateObject(wrappedValue: MediaBrowserController())
-        _cardMonitor = StateObject(wrappedValue: CardMonitor())
+        self.controller = controller
+        self.updater = updater
     }
 
     public var body: some View {
@@ -51,18 +49,19 @@ public struct MainView: View {
             idealHeight: WindowMetrics.defaultHeight,
             maxHeight: .infinity
         )
-        .background(WindowCloseGuard(isClosable: !controller.isConverting))
+        .background {
+            WindowCloseGuard(isClosable: !controller.isConverting)
+        }
         .focusedSceneValue(\.mainTab, $selectedTab)
         .onAppear {
             CompletionNotifier.requestAuthorization()
             cardMonitor.start()
         }
-        // Connecting or ejecting a drive can bring the output or backup back, or take it away.
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
-            controller.refreshStoragePreflight()
+            controller.volumesDidChange()
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in
-            controller.refreshStoragePreflight()
+            controller.volumesDidChange()
         }
     }
 

@@ -185,6 +185,8 @@ package enum LocalizationKey: String, CaseIterable {
     case mediaAddAll = "media.addAll"
     case mediaConverted = "media.converted"
     case mediaProxyLabel = "media.proxyLabel"
+    case mediaShowProxy = "media.showProxy"
+    case mediaHideProxy = "media.hideProxy"
     case mediaPreviewOriginal = "media.previewOriginal"
     case mediaPreviewProxy = "media.previewProxy"
     case mediaPreviewR3D = "media.previewR3D"

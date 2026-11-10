@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor
 public struct MediaBrowserView: View {
-    @ObservedObject private var controller: MediaBrowserController
+    @Bindable private var controller: MediaBrowserController
     @State private var isManagingLUTs = false
     @State private var isChoosingLUT = false
     @State private var expandedVideoIDs: Set<UUID> = []
@@ -20,7 +20,7 @@ public struct MediaBrowserView: View {
         convertedSourcePaths: Set<String> = [],
         addToConversion: @escaping ([URL]) -> Void
     ) {
-        _controller = ObservedObject(wrappedValue: controller)
+        self.controller = controller
         self.isActive = isActive
         self.queuedSourcePaths = queuedSourcePaths
         self.convertedSourcePaths = convertedSourcePaths
@@ -38,11 +38,11 @@ public struct MediaBrowserView: View {
         .toolbar {
             toolbarContent
         }
-        .background(
+        .background {
             MediaKeyboardShortcutView(isActive: isActive && !isManagingLUTs && !isChoosingLUT) { key in
                 handleKeyboardShortcut(key)
             }
-        )
+        }
     }
 
     @ViewBuilder
@@ -64,7 +64,7 @@ public struct MediaBrowserView: View {
                 ContentUnavailableView(L10n.string(.mediaEmpty), systemImage: "film")
             }
         } else {
-            List(selection: selection) {
+            List(selection: $controller.listSelection) {
                 Section {
                     ForEach(controller.visibleVideos) { video in
                         MediaVideoRow(
@@ -130,29 +130,25 @@ public struct MediaBrowserView: View {
 
     private var clipNavigation: some View {
         HStack(spacing: 4) {
-            Button {
-                controller.selectPrevious()
-            } label: {
-                Image(systemName: "chevron.up")
+            Button(action: controller.selectPrevious) {
+                Label(L10n.string(.mediaPrevious), systemImage: "chevron.up")
+                    .labelStyle(.iconOnly)
                     .frame(width: 24, height: 24)
             }
             .disabled(!controller.canSelectPrevious)
             .help(L10n.string(.mediaPrevious))
-            .accessibilityLabel(L10n.string(.mediaPrevious))
 
             Text(verbatim: positionText)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
 
-            Button {
-                controller.selectNext()
-            } label: {
-                Image(systemName: "chevron.down")
+            Button(action: controller.selectNext) {
+                Label(L10n.string(.mediaNext), systemImage: "chevron.down")
+                    .labelStyle(.iconOnly)
                     .frame(width: 24, height: 24)
             }
             .disabled(!controller.canSelectNext)
             .help(L10n.string(.mediaNext))
-            .accessibilityLabel(L10n.string(.mediaNext))
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, 6)
@@ -181,7 +177,7 @@ public struct MediaBrowserView: View {
         .font(.caption)
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .glassEffect(.regular, in: .rect(cornerRadius: 14))
     }
 
     @ToolbarContentBuilder
@@ -227,14 +223,6 @@ public struct MediaBrowserView: View {
             }
             .buttonStyle(.glassProminent)
             .disabled(controller.selectedVideo?.isConvertibleSource != true)
-        }
-    }
-
-    private var selection: Binding<UUID?> {
-        Binding {
-            controller.selectedVideoID
-        } set: { newValue in
-            controller.selectVideo(id: newValue)
         }
     }
 
@@ -368,7 +356,7 @@ private struct MediaVideoRow: View {
                             .padding(.vertical, 1)
                             .background(
                                 (marker == .converted ? Color.green : Color.secondary).opacity(0.15),
-                                in: Capsule()
+                                in: .capsule
                             )
                     }
                 }
@@ -417,15 +405,17 @@ private struct MediaVideoRow: View {
         if proxyVideo == nil {
             Color.clear
         } else {
-            Button {
-                toggleExpansion()
-            } label: {
-                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+            Button(action: toggleExpansion) {
+                Label(
+                    L10n.string(isExpanded ? .mediaHideProxy : .mediaShowProxy),
+                    systemImage: isExpanded ? "chevron.down" : "chevron.right"
+                )
+                .labelStyle(.iconOnly)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
-            .help(L10n.string(.mediaProxyLabel))
+            .help(L10n.string(isExpanded ? .mediaHideProxy : .mediaShowProxy))
         }
     }
 }
@@ -436,7 +426,7 @@ private struct ClipThumbnail: View {
     @State private var thumbnail: VideoThumbnail?
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 6, style: .continuous)
+        RoundedRectangle(cornerRadius: 6)
             .fill(Color.secondary.opacity(0.18))
             .overlay {
                 if let image = thumbnail?.image {
@@ -455,12 +445,12 @@ private struct ClipThumbnail: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
-                        .background(.black.opacity(0.55), in: Capsule())
+                        .background(.black.opacity(0.55), in: .capsule)
                         .padding(3)
                 }
             }
             .frame(width: 64, height: 36)
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .clipShape(.rect(cornerRadius: 6))
             .task(id: url) {
                 thumbnail = nil
                 if let url {

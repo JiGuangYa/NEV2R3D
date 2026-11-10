@@ -1,13 +1,15 @@
 import AppKit
 import Foundation
+import Observation
 
 /// Checks the update server at launch and every few hours, downloads and verifies a newer build in
 /// the background, and swaps it in when the app quits or the user restarts.
 @MainActor
-public final class UpdateController: ObservableObject {
-    @Published package private(set) var isChecking = false
-    @Published package private(set) var readyUpdate: StagedUpdate?
-    @Published package var isBannerDismissed = false
+@Observable
+public final class UpdateController {
+    package private(set) var isChecking = false
+    package private(set) var readyUpdate: StagedUpdate?
+    package var isBannerDismissed = false
 
     package let appURL: URL
     package let currentVersion: String

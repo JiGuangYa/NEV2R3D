@@ -1,18 +1,20 @@
 import AVFoundation
 import Foundation
+import Observation
 
 @MainActor
-public final class MediaBrowserController: ObservableObject {
-    @Published public private(set) var folderURL: URL?
-    @Published public private(set) var visibleVideos: [VideoItem] = []
-    @Published public private(set) var selectedVideoID: UUID?
-    @Published public private(set) var isScanning = false
-    @Published public private(set) var isLoadingPreview = false
-    @Published public private(set) var errorMessage: String?
-    @Published public private(set) var previewSource: VideoPreviewSource?
+@Observable
+public final class MediaBrowserController {
+    public private(set) var folderURL: URL?
+    public private(set) var visibleVideos: [VideoItem] = []
+    public private(set) var selectedVideoID: UUID?
+    public private(set) var isScanning = false
+    public private(set) var isLoadingPreview = false
+    public private(set) var errorMessage: String?
+    public private(set) var previewSource: VideoPreviewSource?
     public let player = AVPlayer()
     package let lutLibrary = LUTLibraryController()
-    @Published package private(set) var lutError: String?
+    package private(set) var lutError: String?
     private var lutTask: Task<Void, Never>?
     private var lutRevision = UUID()
     private var playerObservation: NSKeyValueObservation?
@@ -145,6 +147,12 @@ public final class MediaBrowserController: ObservableObject {
     public func refresh() async {
         guard let folderURL else { return }
         await scanFolder(folderURL)
+    }
+
+    /// The sidebar list's selection; choosing a row loads it like `selectVideo(id:)`.
+    package var listSelection: UUID? {
+        get { selectedVideoID }
+        set { selectVideo(id: newValue) }
     }
 
     public func selectVideo(id: UUID?) {

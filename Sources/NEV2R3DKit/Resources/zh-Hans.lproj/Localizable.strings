@@ -140,6 +140,8 @@
 "media.addAll" = "全部加入（%d）";
 "media.converted" = "已转换";
 "media.proxyLabel" = "代理";
+"media.showProxy" = "显示代理";
+"media.hideProxy" = "隐藏代理";
 "media.previewOriginal" = "正在预览原文件";
 "media.previewProxy" = "正在预览代理：%@";
 "media.previewR3D" = "正在用临时 R3D 链接预览";

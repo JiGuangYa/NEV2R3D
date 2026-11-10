@@ -39,7 +39,7 @@ extension View {
 
 @MainActor
 private struct FileDropTarget: ViewModifier {
-    @ObservedObject var controller: ConversionController
+    let controller: ConversionController
     @State private var isTargeted = false
 
     func body(content: Content) -> some View {
@@ -59,8 +59,8 @@ private struct FileDropTarget: ViewModifier {
             .overlay {
                 if isTargeted {
                     ConcentricRectangle()
+                        .fill(Color.accentColor.opacity(0.08))
                         .stroke(Color.accentColor, lineWidth: 3)
-                        .background(ConcentricRectangle().fill(Color.accentColor.opacity(0.08)))
                         .padding(6)
                         .allowsHitTesting(false)
                         .transition(.opacity)

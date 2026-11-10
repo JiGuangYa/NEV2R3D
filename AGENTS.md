@@ -27,7 +27,7 @@ macOS utility that converts Nikon .NEV files to .R3D format for DaVinci Resolve 
 
 - **Models** → plain data types in `Models/`
 - **Services** → stateless operations in `Services/`
-- **Controller** → `ConversionController` (ObservableObject) owns state and orchestrates conversions
+- **Controller** → `ConversionController` (`@Observable`) owns state and orchestrates conversions
 - **Views** → SwiftUI views in `Views/`, driven by `ConversionController`
 
 ### File Structure
@@ -164,14 +164,15 @@ Implementation: `copyfile(3)` with `COPYFILE_CLONE` (instant APFS clone on the s
 
 ```swift
 @MainActor
-final class ConversionController: ObservableObject {
-    @Published var items: [ConversionItem] = []
-    @Published var outputDirectory: URL?          // user-selected output dir
-    @Published private(set) var backupDirectory: URL?  // optional second destination
-    @Published var skipExisting: Bool = true       // skip if .R3D already exists
-    @Published var outputLayout: OutputLayout      // preserveStructure, flat, byCard, byDate
-    @Published var isConverting: Bool = false
-    @Published var progress: ConversionProgress?   // current progress info
+@Observable
+final class ConversionController {
+    var items: [ConversionItem] = []
+    var outputDirectory: URL?                      // user-selected output dir
+    private(set) var backupDirectory: URL?         // optional second destination
+    var skipExisting: Bool                         // skip if .R3D already exists
+    var outputLayout: OutputLayout                 // preserveStructure, flat, byCard, byDate
+    var isConverting: Bool = false
+    var progress: ConversionProgress?              // current progress info
 
     // Add files from drag-drop or file picker; scans off the main actor (isScanning meanwhile)
     func addFiles(urls: [URL]) async
@@ -461,6 +462,10 @@ The signing key exists only in this Mac's login keychain ("NEV2R3D update signin
 - Internal Kit types that need cross-file visibility use `package`
 - `Sendable` conformance on all models
 - `@MainActor` on `ConversionController` and all views
+- Controllers (`ConversionController`, `MediaBrowserController`, `LUTLibraryController`, `CardMonitor`, `UpdateController`) are `@Observable`: views own them with `@State`, receive them as plain `let`s, and use `@Bindable` only where they need `$` bindings. Models they store are `Equatable`, so assigning an unchanged value doesn't update views
+- A setting persisted in `didSet` must not have a default value when `init` assigns it: Observation runs `didSet` on that second assignment and would write the default to UserDefaults
+- Disk state Observation can't see (`isBackupMissing`) reads `mountRevision`, which mount and unmount notifications bump through `volumesDidChange()`
+- Icon-only buttons still get a text label (`Button(title, systemImage:action:)` or a `Label` with `.labelStyle(.iconOnly)`), never a bare `Image`
 - Use `Bundle.module` for resources
 - Format file sizes with `ByteCountFormatter` (`.file` style)
 - Use `NSOpenPanel` for file/folder selection (not `.fileImporter` — more control)

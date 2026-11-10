@@ -539,6 +539,20 @@ final class ConversionTests: XCTestCase {
         XCTAssertTrue(third.verifyAfterConversion)
     }
 
+    // Observation runs `didSet` for assignments in `init` once a property has a value, which
+    // would write every default back to UserDefaults at launch.
+    @MainActor
+    func testLaunchingDoesNotWriteDefaultSettings() {
+        let controller = ConversionController(defaults: defaults)
+
+        XCTAssertTrue(controller.skipExisting)
+        XCTAssertTrue(controller.verifyAfterConversion)
+        XCTAssertEqual(controller.outputLayout, .preserveStructure)
+        for key in ["skipExisting", "verifyAfterConversion", "outputLayout"] {
+            XCTAssertNil(defaults.object(forKey: key), key)
+        }
+    }
+
     @MainActor
     func testMissingRememberedOutputIsKeptForLater() {
         let unmounted = "/Volumes/NEV2R3D-Missing-\(UUID().uuidString)/Output"

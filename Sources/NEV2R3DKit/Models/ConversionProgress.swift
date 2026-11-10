@@ -6,7 +6,7 @@ public enum ConversionPhase: Sendable {
     case verifying
 }
 
-public struct ConversionProgress: Sendable {
+public struct ConversionProgress: Sendable, Equatable {
     public let completed: Int
     public let total: Int
     public let currentFileName: String

@@ -123,7 +123,7 @@ package enum UpdateInstaller {
         let new = shellQuoted(update.bundleURL.path)
         let command = "/bin/rm -rf \(old) && /bin/mv \(app) \(old) && "
             + "{ /bin/mv \(new) \(app) || { /bin/mv \(old) \(app); exit 1; }; } && /bin/rm -rf \(old)"
-        let escaped = command.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        let escaped = command.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"")
         var errorInfo: NSDictionary?
         NSAppleScript(source: "do shell script \"\(escaped)\" with administrator privileges")?
             .executeAndReturnError(&errorInfo)
@@ -167,6 +167,6 @@ package enum UpdateInstaller {
     }
 
     private static func shellQuoted(_ value: String) -> String {
-        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        "'" + value.replacing("'", with: "'\\''") + "'"
     }
 }

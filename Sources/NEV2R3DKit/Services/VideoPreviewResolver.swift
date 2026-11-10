@@ -1,6 +1,6 @@
 import Foundation
 
-public struct VideoPreviewSource: Sendable {
+public struct VideoPreviewSource: Sendable, Equatable {
     public enum Kind: Sendable {
         case original
         case proxy

@@ -10,7 +10,7 @@ public struct ConversionManifestEntry: Sendable {
     public let message: String?
     public let sha256: String?
 
-    public init(item: ConversionItem, batchID: UUID, timestamp: Date = Date()) {
+    public init(item: ConversionItem, batchID: UUID, timestamp: Date = .now) {
         self.init(
             sourceURL: item.sourceURL,
             outputURL: item.outputURL,
@@ -31,7 +31,7 @@ public struct ConversionManifestEntry: Sendable {
         message: String?,
         sha256: String?,
         batchID: UUID,
-        timestamp: Date = Date()
+        timestamp: Date = .now
     ) {
         self.timestamp = timestamp
         self.batchID = batchID
@@ -107,7 +107,7 @@ public enum ConversionManifestWriter {
     }
 
     private static func csvField(_ value: String) -> String {
-        "\"\(value.replacingOccurrences(of: "\"", with: "\"\""))\""
+        "\"\(value.replacing("\"", with: "\"\""))\""
     }
 
     private static var timestampFormatter: ISO8601DateFormatter {

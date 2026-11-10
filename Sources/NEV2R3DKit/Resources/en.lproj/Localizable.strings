@@ -140,6 +140,8 @@
 "media.addAll" = "Add All (%d)";
 "media.converted" = "Converted";
 "media.proxyLabel" = "Proxy";
+"media.showProxy" = "Show Proxy";
+"media.hideProxy" = "Hide Proxy";
 "media.previewOriginal" = "Previewing original";
 "media.previewProxy" = "Previewing proxy: %@";
 "media.previewR3D" = "Previewing temporary R3D link";

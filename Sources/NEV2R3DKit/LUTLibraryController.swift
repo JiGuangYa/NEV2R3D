@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Observation
 
 package struct LUTEntry: Identifiable, Codable, Sendable, Equatable {
     package let id: String
@@ -10,7 +11,7 @@ package struct LUTEntry: Identifiable, Codable, Sendable, Equatable {
     }
 }
 
-package struct LUTLibraryState: Codable, Sendable {
+package struct LUTLibraryState: Codable, Sendable, Equatable {
     package var entries: [LUTEntry] = []
     package var selectedID: String?
     package var enabled = false
@@ -147,10 +148,11 @@ package actor LUTLibraryStore {
 }
 
 @MainActor
-package final class LUTLibraryController: ObservableObject {
-    @Published package private(set) var state = LUTLibraryState()
-    @Published package private(set) var isBusy = true
-    @Published package private(set) var message: String?
+@Observable
+package final class LUTLibraryController {
+    package private(set) var state = LUTLibraryState()
+    package private(set) var isBusy = true
+    package private(set) var message: String?
     package let store: LUTLibraryStore
     package var onChange: (() -> Void)?
 
@@ -172,9 +174,15 @@ package final class LUTLibraryController: ObservableObject {
             .appendingPathComponent("com.jiguang.NEV2R3D/LUTs", isDirectory: true)
     }
 
+    /// For the LUT toggle: switching on only sticks once a LUT is selected.
+    package var isEnabled: Bool {
+        get { state.enabled }
+        set { setEnabled(newValue) }
+    }
+
     package func matchingEntries(_ search: String) -> [LUTEntry] {
         guard !search.isEmpty else { return state.entries }
-        return state.entries.filter { $0.label.localizedCaseInsensitiveContains(search) }
+        return state.entries.filter { $0.label.localizedStandardContains(search) }
     }
 
     package func select(_ id: String) {

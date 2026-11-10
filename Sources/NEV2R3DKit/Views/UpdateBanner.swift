@@ -42,13 +42,11 @@ package struct UpdateBanner: View {
                 .buttonStyle(.glassProminent)
                 .disabled(!canRestart)
 
-                Button(action: dismiss) {
-                    Image(systemName: "xmark")
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .help(L10n.string(.cardDismiss))
-                .accessibilityLabel(L10n.string(.cardDismiss))
+                Button(L10n.string(.cardDismiss), systemImage: "xmark", action: dismiss)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .help(L10n.string(.cardDismiss))
             }
             .controlSize(.large)
         }

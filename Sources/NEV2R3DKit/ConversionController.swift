@@ -2,20 +2,23 @@ import Foundation
 import SwiftUI
 
 @MainActor
-public final class ConversionController: ObservableObject {
-    @Published public var items: [ConversionItem] = []
-    @Published public var outputDirectory: URL?
+@Observable
+public final class ConversionController {
+    public var items: [ConversionItem] = []
+    public var outputDirectory: URL?
     /// A second folder, usually on another drive, that receives its own verified copy of every file.
-    @Published public private(set) var backupDirectory: URL?
-    @Published public private(set) var backupPreflight: StoragePreflight?
-    @Published public private(set) var backupSharesOutputVolume = false
-    @Published public var skipExisting: Bool = true {
+    public private(set) var backupDirectory: URL?
+    public private(set) var backupPreflight: StoragePreflight?
+    public private(set) var backupSharesOutputVolume = false
+    // The settings below have no default value on purpose: with Observation, assigning one again
+    // in `init` would run `didSet` and write the default back to UserDefaults.
+    public var skipExisting: Bool {
         didSet {
             defaults.set(skipExisting, forKey: SettingsKey.skipExisting)
             refreshStoragePreflight()
         }
     }
-    @Published public var verifyAfterConversion: Bool = true {
+    public var verifyAfterConversion: Bool {
         didSet {
             defaults.set(verifyAfterConversion, forKey: SettingsKey.verifyAfterConversion)
             if !verifyAfterConversion {
@@ -23,7 +26,7 @@ public final class ConversionController: ObservableObject {
             }
         }
     }
-    @Published public var outputLayout: OutputLayout = .preserveStructure {
+    public var outputLayout: OutputLayout {
         didSet {
             defaults.set(outputLayout.rawValue, forKey: SettingsKey.outputLayout)
             guard outputLayout != oldValue, !isConverting else { return }
@@ -37,30 +40,33 @@ public final class ConversionController: ObservableObject {
             refreshStoragePreflight()
         }
     }
-    @Published public var deleteOriginalAfterConversion: Bool = false {
+    public var deleteOriginalAfterConversion: Bool = false {
         didSet {
             if deleteOriginalAfterConversion {
                 verifyAfterConversion = true
             }
         }
     }
-    @Published public var isConverting: Bool = false
-    @Published public private(set) var isScanning = false
-    @Published public var progress: ConversionProgress?
-    @Published public private(set) var lastBatchSummary: BatchSummary?
-    @Published public var storagePreflight: StoragePreflight?
-    @Published public var lastManifestURL: URL?
-    @Published public var manifestErrorMessage: String?
+    public var isConverting: Bool = false
+    public private(set) var isScanning = false
+    public var progress: ConversionProgress?
+    public private(set) var lastBatchSummary: BatchSummary?
+    public var storagePreflight: StoragePreflight?
+    public var lastManifestURL: URL?
+    public var manifestErrorMessage: String?
 
-    package var discardExistingOutput: @Sendable (URL) throws -> Void = {
+    @ObservationIgnored package var discardExistingOutput: @Sendable (URL) throws -> Void = {
         try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
     }
 
     private let defaults: UserDefaults
-    private var conversionTask: Task<Void, Never>?
-    private var activeScanCount = 0
-    private var scanGeneration = 0
-    private var batchProgress: BatchProgress?
+    /// Bumped when a drive is mounted or ejected. `isBackupMissing` reads the disk, which
+    /// Observation can't see, so views reading it update through this instead.
+    private var mountRevision = 0
+    @ObservationIgnored private var conversionTask: Task<Void, Never>?
+    @ObservationIgnored private var activeScanCount = 0
+    @ObservationIgnored private var scanGeneration = 0
+    @ObservationIgnored private var batchProgress: BatchProgress?
 
     /// Deleting originals is deliberately not remembered: it should be a choice made per session.
     public init(defaults: UserDefaults = .standard) {
@@ -96,6 +102,7 @@ public final class ConversionController: ObservableObject {
     }
 
     public var isBackupMissing: Bool {
+        _ = mountRevision
         guard let backupDirectory else { return false }
         return !Self.isExistingDirectory(backupDirectory)
     }
@@ -237,7 +244,7 @@ public final class ConversionController: ObservableObject {
         let shouldVerify = verifyAfterConversion
         let shouldDeleteOriginal = deleteOriginalAfterConversion
         let batchID = UUID()
-        let startedAt = Date()
+        let startedAt = Date.now
         lastBatchSummary = nil
         lastManifestURL = nil
         manifestErrorMessage = nil
@@ -289,7 +296,7 @@ public final class ConversionController: ObservableObject {
         batchProgress = nil
         lastBatchSummary = Self.summary(
             of: items.filter { itemIDs.contains($0.id) },
-            duration: Date().timeIntervalSince(startedAt),
+            duration: Date.now.timeIntervalSince(startedAt),
             outputDirectory: outputDir,
             backupDirectory: backupDir
         )
@@ -308,9 +315,9 @@ public final class ConversionController: ObservableObject {
         let converted = batch.filter { $0.status == .verified || $0.status == .completed }
         return BatchSummary(
             converted: converted.count,
-            skipped: batch.filter { $0.status == .skipped }.count,
-            failed: batch.filter { $0.status == .failed }.count,
-            unfinished: batch.filter { $0.status == .pending }.count,
+            skipped: batch.count { $0.status == .skipped },
+            failed: batch.count { $0.status == .failed },
+            unfinished: batch.count { $0.status == .pending },
             convertedBytes: converted.reduce(Int64(0)) { $0 + $1.fileSize },
             duration: duration,
             outputDirectory: outputDirectory,
@@ -684,6 +691,12 @@ public final class ConversionController: ObservableObject {
 
     /// Also called when a drive is mounted or unmounted, since that can make the backup appear
     /// or disappear.
+    /// Connecting or ejecting a drive can bring the output or backup back, or take it away.
+    package func volumesDidChange() {
+        mountRevision += 1
+        refreshStoragePreflight()
+    }
+
     package func refreshStoragePreflight() {
         guard let outputDirectory else {
             storagePreflight = nil

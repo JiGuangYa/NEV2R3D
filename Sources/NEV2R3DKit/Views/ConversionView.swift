@@ -2,17 +2,17 @@ import SwiftUI
 
 @MainActor
 package struct ConversionView: View {
-    @ObservedObject private var controller: ConversionController
-    @ObservedObject private var cardMonitor: CardMonitor
-    @ObservedObject private var updater: UpdateController
+    private let controller: ConversionController
+    private let cardMonitor: CardMonitor
+    private let updater: UpdateController
     @State private var showsFailedOnly = false
     @State private var isConfirmingDeleteOriginal = false
     @State private var overwriteCandidate: ConversionItem?
 
     package init(controller: ConversionController, cardMonitor: CardMonitor, updater: UpdateController) {
-        _controller = ObservedObject(wrappedValue: controller)
-        _cardMonitor = ObservedObject(wrappedValue: cardMonitor)
-        _updater = ObservedObject(wrappedValue: updater)
+        self.controller = controller
+        self.cardMonitor = cardMonitor
+        self.updater = updater
     }
 
     package var body: some View {
@@ -91,7 +91,7 @@ package struct ConversionView: View {
             Text(verbatim: L10n.string(
                 .confirmDeleteMessage,
                 overwriteCandidate == nil
-                    ? controller.items.filter { $0.status.isReadyForConversion }.count
+                    ? controller.items.count { $0.status.isReadyForConversion }
                     : 1
             ))
         }
@@ -168,20 +168,22 @@ package struct ConversionView: View {
                 }
 
                 if let error = cardMonitor.errorMessage {
-                    Label {
-                        Text(verbatim: error)
-                            .lineLimit(2)
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill")
+                    Button(action: clearCardError) {
+                        Label {
+                            Text(verbatim: error)
+                                .lineLimit(2)
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .glassEffect(.regular, in: .capsule)
                     }
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .glassEffect(.regular, in: .capsule)
-                    .onTapGesture {
-                        cardMonitor.errorMessage = nil
-                    }
+                    .buttonStyle(.plain)
+                    .help(L10n.string(.cardDismiss))
+                    .accessibilityHint(L10n.string(.cardDismiss))
                 }
             }
             .padding(.horizontal, 16)
@@ -196,7 +198,7 @@ package struct ConversionView: View {
     }
 
     private var failedCount: Int {
-        controller.items.filter { $0.status == .failed }.count
+        controller.items.count { $0.status == .failed }
     }
 
     private var subtitle: String {
@@ -221,6 +223,10 @@ package struct ConversionView: View {
         Task {
             await controller.addFiles(urls: urls)
         }
+    }
+
+    private func clearCardError() {
+        cardMonitor.errorMessage = nil
     }
 
     private func requestStart(overwriting item: ConversionItem? = nil) {
@@ -249,8 +255,8 @@ package struct ConversionView: View {
 /// progress readout and Start into Cancel.
 @MainActor
 private struct ConversionBar: View {
-    @ObservedObject var controller: ConversionController
-    @ObservedObject var cardMonitor: CardMonitor
+    let controller: ConversionController
+    let cardMonitor: CardMonitor
     let start: () -> Void
     @State private var isShowingOptions = false
     @Namespace private var glassNamespace
@@ -412,7 +418,8 @@ private struct ConversionBar: View {
         Button {
             isShowingOptions.toggle()
         } label: {
-            Image(systemName: "slider.horizontal.3")
+            Label(L10n.string(.optionsTitle), systemImage: "slider.horizontal.3")
+                .labelStyle(.iconOnly)
                 .overlay(alignment: .topTrailing) {
                     if controller.manifestErrorMessage != nil {
                         Circle()
@@ -426,7 +433,6 @@ private struct ConversionBar: View {
         .buttonBorderShape(.circle)
         .controlSize(.large)
         .help(L10n.string(.optionsTitle))
-        .accessibilityLabel(L10n.string(.optionsTitle))
         .popover(isPresented: $isShowingOptions, arrowEdge: .top) {
             ConversionOptionsPanel(controller: controller, cardMonitor: cardMonitor)
         }
@@ -553,8 +559,8 @@ private struct ConversionBar: View {
 
 @MainActor
 private struct ConversionOptionsPanel: View {
-    @ObservedObject var controller: ConversionController
-    @ObservedObject var cardMonitor: CardMonitor
+    @Bindable var controller: ConversionController
+    @Bindable var cardMonitor: CardMonitor
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -602,15 +608,13 @@ private struct ConversionOptionsPanel: View {
                         .controlSize(.small)
                         .help(backupDirectory.path(percentEncoded: false))
 
-                        Button {
-                            controller.updateBackupDirectory(nil)
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
+                        Button(action: removeBackup) {
+                            Label(L10n.string(.backupRemove), systemImage: "xmark.circle.fill")
+                                .labelStyle(.iconOnly)
                                 .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.borderless)
                         .help(L10n.string(.backupRemove))
-                        .accessibilityLabel(L10n.string(.backupRemove))
                     } else {
                         Button(L10n.string(.backupChoose)) {
                             BackupFolderPicker.choose(for: controller)
@@ -692,6 +696,10 @@ private struct ConversionOptionsPanel: View {
         .frame(width: 340)
     }
 
+    private func removeBackup() {
+        controller.updateBackupDirectory(nil)
+    }
+
     private var backupCaption: String {
         if controller.isBackupMissing {
             return L10n.string(.backupMissing)
@@ -754,7 +762,7 @@ private struct CapacityBar: View {
                 Spacer(minLength: 0)
             }
             .background(Color.secondary.opacity(0.18))
-            .clipShape(Capsule())
+            .clipShape(.capsule)
         }
         .accessibilityHidden(true)
     }
@@ -830,13 +838,11 @@ private struct CardBanner: View {
                 .buttonStyle(.glass)
                 .disabled(!canEject || isEjecting)
 
-                Button(action: dismiss) {
-                    Image(systemName: "xmark")
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .help(L10n.string(.cardDismiss))
-                .accessibilityLabel(L10n.string(.cardDismiss))
+                Button(L10n.string(.cardDismiss), systemImage: "xmark", action: dismiss)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .help(L10n.string(.cardDismiss))
             }
             .controlSize(.large)
         }
@@ -878,13 +884,11 @@ private struct BatchSummaryBanner: View {
                 }
                 .buttonStyle(.glass)
 
-                Button(action: dismiss) {
-                    Image(systemName: "xmark")
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .help(L10n.string(.cardDismiss))
-                .accessibilityLabel(L10n.string(.cardDismiss))
+                Button(L10n.string(.cardDismiss), systemImage: "xmark", action: dismiss)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .help(L10n.string(.cardDismiss))
             }
             .controlSize(.large)
         }

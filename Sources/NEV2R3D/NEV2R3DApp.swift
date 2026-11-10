@@ -5,8 +5,8 @@ import SwiftUI
 @main
 struct NEV2R3DApp: App {
     @NSApplicationDelegateAdaptor(NEV2R3DAppDelegate.self) private var appDelegate
-    @StateObject private var controller = ConversionController()
-    @StateObject private var updater = UpdateController()
+    @State private var controller = ConversionController()
+    @State private var updater = UpdateController()
 
     var body: some Scene {
         Window(L10n.string(.appTitle), id: "main") {

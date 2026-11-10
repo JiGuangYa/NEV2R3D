@@ -3,10 +3,10 @@ import UniformTypeIdentifiers
 
 @MainActor
 package struct LUTToggle: View {
-    @ObservedObject var library: LUTLibraryController
+    @Bindable var library: LUTLibraryController
 
     package var body: some View {
-        Toggle(isOn: Binding(get: { library.state.enabled }, set: { library.setEnabled($0) })) {
+        Toggle(isOn: $library.isEnabled) {
             Label(L10n.string(.lutEnabled), systemImage: "camera.filters")
         }
         .toggleStyle(.button)
@@ -17,7 +17,7 @@ package struct LUTToggle: View {
 
 @MainActor
 package struct LUTPickerButton: View {
-    @ObservedObject var library: LUTLibraryController
+    let library: LUTLibraryController
     @Binding var isChoosing: Bool
     @Binding var isManaging: Bool
 
@@ -53,7 +53,7 @@ package struct LUTPickerButton: View {
 
 @MainActor
 private struct LUTSelectionView: View {
-    @ObservedObject var library: LUTLibraryController
+    let library: LUTLibraryController
     var close: () -> Void
     var manage: () -> Void
     @State private var search = ""
@@ -75,7 +75,7 @@ private struct LUTSelectionView: View {
                                 Image(systemName: "checkmark")
                             }
                         }
-                        .contentShape(Rectangle())
+                        .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
                     .disabled(library.isBusy)
@@ -98,7 +98,7 @@ private struct LUTSelectionView: View {
 
 @MainActor
 private struct LUTLibraryView: View {
-    @ObservedObject var library: LUTLibraryController
+    let library: LUTLibraryController
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
 

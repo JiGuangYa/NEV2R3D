@@ -2,7 +2,7 @@ import SwiftUI
 
 @MainActor
 public struct FileListView: View {
-    @ObservedObject private var controller: ConversionController
+    private let controller: ConversionController
     private let showsFailedOnly: Bool
     private let onOverwrite: ((ConversionItem) -> Void)?
     @State private var selection = Set<UUID>()
@@ -19,7 +19,7 @@ public struct FileListView: View {
         showsFailedOnly: Bool = false,
         onOverwrite: ((ConversionItem) -> Void)? = nil
     ) {
-        _controller = ObservedObject(wrappedValue: controller)
+        self.controller = controller
         self.showsFailedOnly = showsFailedOnly
         self.onOverwrite = onOverwrite
     }
@@ -238,7 +238,7 @@ private struct PhaseProgressBar: View {
                 .fill(color)
                 .frame(width: max(proxy.size.width * min(max(fraction, 0), 1), proxy.size.height))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.secondary.opacity(0.2), in: Capsule())
+                .background(Color.secondary.opacity(0.2), in: .capsule)
         }
         // Matches the controller's refresh interval, so the bar moves smoothly without lagging.
         .animation(.linear(duration: 0.25), value: fraction)
@@ -258,6 +258,6 @@ private struct StatusBadge: View {
             .lineLimit(1)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
-            .background(color.opacity(0.14), in: Capsule())
+            .background(color.opacity(0.14), in: .capsule)
     }
 }
