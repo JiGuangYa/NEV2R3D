@@ -10,7 +10,7 @@ macOS utility that converts Nikon .NEV files to .R3D format for DaVinci Resolve 
 - **UI**: SwiftUI, macOS 26+ (Tahoe) with Liquid Glass
 - **Build**: Swift Package Manager (no Xcode project)
 - **Dependencies**: None — pure Apple frameworks only
-- **Distribution**: Ad-hoc signed .app bundle via `scripts/package_release.sh`; installed copies update themselves from apps.jiguang.fun (`scripts/publish_update.sh`)
+- **Distribution**: Ad-hoc signed .app bundle via `scripts/package_release.sh`, downloaded as an installer disk image (`scripts/make-dmg.sh`); installed copies update themselves from apps.jiguang.fun (`scripts/publish_update.sh`)
 
 ## Architecture
 
@@ -43,9 +43,14 @@ NEV2R3D/
 │   └── supported_localizations.txt
 ├── docs/
 │   └── LUT-preview.md
+├── packaging/dmg/            # installer window: layout.json, background.tiff, DS_Store, install guide
 ├── scripts/
 │   ├── package_release.sh
-│   ├── publish_update.sh      # uploads the signed update to the update server
+│   ├── make-dmg.sh            # wraps the app in the installer disk image
+│   ├── dmg-layout.sh          # re-records packaging/dmg/ (needs Finder; rarely)
+│   ├── dmg-background.swift   # draws the window background
+│   ├── dmg-ds-store.py        # writes the Finder window layout
+│   ├── publish_update.sh      # uploads the signed update and the disk image to the update server
 │   └── update_signing.swift   # Ed25519 update-signing key in the login keychain
 ├── Sources/
 │   ├── NEV2R3D/
@@ -429,7 +434,7 @@ notification.body.zh = "已成功转换 %d 个文件"
 
 Run `scripts/package_release.sh` to produce:
 - `dist/NEV2R3D.app` — standalone universal (arm64 + x86_64) app bundle
-- `dist/NEV2R3D.dmg` — compressed read-only disk image with /Applications symlink, made with `diskutil image create from` (`hdiutil create` on hosts without `diskutil image`)
+- `dist/NEV2R3D.dmg` — the installer people download: a compressed disk image whose window shows the app, an arrow and an Applications link, plus `安装说明.rtf` (made by `scripts/make-dmg.sh`, see below)
 - `dist/NEV2R3D.zip` — compressed archive
 - `dist/NEV2R3D.pkg` — installer package
 
@@ -441,6 +446,18 @@ The Info.plist declares `com.nikon.nev` (imported, extension `nev`) and `public.
 
 Bundle ID: `com.jiguang.NEV2R3D`
 
+### Installer disk image
+
+`scripts/make-dmg.sh <App.app> <output.dmg>` copies the signed app unchanged into a compressed disk image (`diskutil image create`, or `hdiutil` on hosts without `diskutil image`) with an `Applications` link, `安装说明.rtf` and the window layout from `packaging/dmg/`, then mounts the result read-only and checks the app's build and signature, the link, the guide and the layout. The guide (installing, the first-launch “仍要打开” step, updates, uninstalling; Chinese and English) is generated from `packaging/dmg/install-guide.html` with the app's version, build and minimum macOS, and links from `packaging/dmg/dmg.conf`. It needs no Finder, so it runs anywhere packaging does.
+
+`packaging/dmg/layout.json` sets the window size, icon size and icon positions. `background.tiff` (1× and 2×) and `DS_Store` (the Finder layout file copied into every image) are generated from it; regenerate them only after changing the app name, the background or `layout.json`, then open a new disk image in Finder in Light and Dark Mode before committing:
+
+```bash
+scripts/dmg-layout.sh dist/NEV2R3D.app
+```
+
+Only Finder can create the reference to the background picture, so that step mounts a scratch image and has Finder set the picture (the first run asks for permission to control Finder); `scripts/dmg-ds-store.py` writes the rest from `layout.json`, so the window doesn't depend on the recording Mac's Finder settings.
+
 ### Publishing an update
 
 ```bash
@@ -449,7 +466,14 @@ scripts/package_release.sh
 scripts/publish_update.sh [release-notes.txt]
 ```
 
-`publish_update.sh` checks that `dist/NEV2R3D.zip` holds the packaged build, that a `vX.Y.Z` tag exists, that the keychain's signing key matches `UpdateConfiguration.publicKey`, and that the build is newer than the published one. It signs the zip with `scripts/update_signing.swift`, uploads it as `NEV2R3D-<version>-<build>.zip` to `root@64.81.112.34:/var/www/updates/nev2r3d/`, then renames `update.json` into place and checks what the server serves. nginx serves `/updates/` from `/var/www/updates` (config in `../jiguang-apps/deploy/nginx/apps.jiguang.fun.conf`): `update.json` uncached, zips cached for a year.
+`publish_update.sh` checks that `dist/NEV2R3D.zip` holds the packaged build, that a `vX.Y.Z` tag exists, that the keychain's signing key matches `UpdateConfiguration.publicKey`, and that the build is newer than the published one. It verifies the signature of the app in `dist/NEV2R3D.dmg` and compares it with the app in the zip. It signs the zip with `scripts/update_signing.swift`, uploads it as `NEV2R3D-<version>-<build>.zip` to `root@64.81.112.34:/var/www/updates/nev2r3d/` and checks the staged disk image’s SHA-256 before replacing `NEV2R3D.dmg`, then `update.json`. Finally, it checks the served build, zip contents, installer SHA-256 and Content-Length. nginx serves the feed and installer uncached and caches versioned zip files for one year.
+
+Attach the installer, zip and pkg to the GitHub release. Keep the name `NEV2R3D-Installer.dmg` on GitHub so the product page links to the guided installer. The 1.3.1 release also has an older image under the name `NEV2R3D.dmg`.
+
+```bash
+cp dist/NEV2R3D.dmg dist/NEV2R3D-Installer.dmg
+gh release upload vX.Y.Z dist/NEV2R3D-Installer.dmg dist/NEV2R3D.zip dist/NEV2R3D.pkg
+```
 
 The signing key exists only in this Mac's login keychain ("NEV2R3D update signing"). Back it up: without it no installed copy accepts another update, and a new key means reinstalling every copy by hand. Copies older than the first updater build (1.2.1 and earlier) have to be installed by hand once.
 
