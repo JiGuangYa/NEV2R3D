@@ -31,12 +31,11 @@ APP_BUILD="${APP_BUILD:-$default_build}"
 ICON_MASTER="$ROOT_DIR/Artwork/AppIcon.png"
 ICONSET_DIR="$DIST_DIR/AppIcon.iconset"
 APP_DIR="$DIST_DIR/$APP_NAME.app"
-DMG_STAGING_DIR="$DIST_DIR/dmg-root"
 PKG_PATH="$DIST_DIR/$APP_NAME.pkg"
 DMG_PATH="$DIST_DIR/$APP_NAME.dmg"
 ZIP_PATH="$DIST_DIR/$APP_NAME.zip"
 
-rm -rf "$APP_DIR" "$ICONSET_DIR" "$DMG_STAGING_DIR" "$PKG_PATH" "$DMG_PATH" "$ZIP_PATH"
+rm -rf "$APP_DIR" "$ICONSET_DIR" "$PKG_PATH" "$DMG_PATH" "$ZIP_PATH"
 mkdir -p "$DIST_DIR" "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 
 swift_build_flags=(-c release --arch arm64 --arch x86_64)
@@ -169,30 +168,11 @@ pkgbuild \
   --version "$APP_VERSION" \
   "$PKG_PATH"
 
-mkdir -p "$DMG_STAGING_DIR"
-cp -R "$APP_DIR" "$DMG_STAGING_DIR/"
-ln -s /Applications "$DMG_STAGING_DIR/Applications"
-# `hdiutil create` is deprecated from macOS 27; older hosts lack `diskutil image`.
-if diskutil image create from --help >/dev/null 2>&1; then
-  # Its progress meter goes to stderr with no trailing newline; show it only on failure.
-  if ! dmg_output="$(diskutil image create from \
-    --volumeName "$APP_NAME" \
-    --format UDZO \
-    "$DMG_STAGING_DIR" \
-    "$DMG_PATH" 2>&1)"; then
-    print -r -- "$dmg_output" >&2
-    exit 1
-  fi
-else
-  hdiutil create \
-    -volname "$APP_NAME" \
-    -srcfolder "$DMG_STAGING_DIR" \
-    -ov \
-    -format UDZO \
-    "$DMG_PATH" >/dev/null
-fi
+# The installer disk image: the app, an Applications link, 安装说明.rtf and the window layout
+# recorded in packaging/dmg/ (scripts/make-dmg.sh).
+"$ROOT_DIR/scripts/make-dmg.sh" "$APP_DIR" "$DMG_PATH" >/dev/null
 
-rm -rf "$ICONSET_DIR" "$DMG_STAGING_DIR"
+rm -rf "$ICONSET_DIR"
 
 echo "Built $APP_NAME $APP_VERSION ($APP_BUILD) artifacts:"
 echo "  $APP_DIR"

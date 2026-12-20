@@ -1,6 +1,7 @@
 #!/bin/zsh
 
-# Publishes dist/NEV2R3D.zip (from package_release.sh) as the update every installed copy picks up.
+# Publishes dist/NEV2R3D.zip (from package_release.sh) as the update every installed copy picks up,
+# and dist/NEV2R3D.dmg as the installer that apps.jiguang.fun's download button serves.
 #
 #   scripts/publish_update.sh [release-notes.txt]
 
@@ -10,6 +11,8 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="NEV2R3D"
 APP_DIR="$ROOT_DIR/dist/$APP_NAME.app"
 ZIP_PATH="$ROOT_DIR/dist/$APP_NAME.zip"
+DMG_PATH="$ROOT_DIR/dist/$APP_NAME.dmg"
+INSTALLER_NAME="$APP_NAME.dmg"
 NOTES_FILE="${1:-}"
 UPDATE_SSH_TARGET="${UPDATE_SSH_TARGET:-root@64.81.112.34}"
 UPDATE_REMOTE_DIR="${UPDATE_REMOTE_DIR:-/var/www/updates/nev2r3d}"
@@ -22,11 +25,11 @@ fail() {
   exit 1
 }
 
-[[ -d "$APP_DIR" && -f "$ZIP_PATH" ]] || fail "run scripts/package_release.sh first"
+[[ -d "$APP_DIR" && -f "$ZIP_PATH" && -f "$DMG_PATH" ]] || fail "run scripts/package_release.sh first"
 [[ -z "$NOTES_FILE" || -f "$NOTES_FILE" ]] || fail "no such notes file: $NOTES_FILE"
 
 work_dir="$(mktemp -d)"
-trap 'rm -rf "$work_dir"' EXIT
+trap 'hdiutil detach -quiet "$work_dir/dmg" 2>/dev/null || true; rm -rf "$work_dir"' EXIT
 
 info_value() {
   /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist"
@@ -46,6 +49,15 @@ ditto -x -k "$ZIP_PATH" "$work_dir/unpacked"
 [[ "$(info_value "$work_dir/unpacked/$APP_NAME.app" CFBundleVersion)" == "$APP_BUILD" ]] \
   || fail "dist/$APP_NAME.zip is not build $APP_BUILD; package again"
 codesign --verify --deep --strict "$work_dir/unpacked/$APP_NAME.app"
+
+# So must the installer disk image.
+mkdir "$work_dir/dmg"
+hdiutil attach -quiet -nobrowse -noautoopen -readonly -mountpoint "$work_dir/dmg" "$DMG_PATH"
+dmg_build="$(info_value "$work_dir/dmg/$APP_NAME.app" CFBundleVersion)"
+codesign --verify --deep --strict "$work_dir/dmg/$APP_NAME.app"
+diff -qr "$work_dir/unpacked/$APP_NAME.app" "$work_dir/dmg/$APP_NAME.app" || fail "DMG and ZIP contain different apps"
+hdiutil detach -quiet "$work_dir/dmg"
+[[ "$dmg_build" == "$APP_BUILD" ]] || fail "dist/$APP_NAME.dmg is not build $APP_BUILD; package again"
 
 # A key other than the one compiled into the app would make every installed copy refuse the update.
 embedded_key="$(sed -n 's/.*publicKey = "\([^"]*\)".*/\1/p' "$CONFIG_SOURCE")"
@@ -78,8 +90,14 @@ plutil -convert json -r "$manifest"
 # manifest whose archive isn't there yet.
 ssh "$UPDATE_SSH_TARGET" "mkdir -p '$UPDATE_REMOTE_DIR'"
 scp -q "$ZIP_PATH" "$UPDATE_SSH_TARGET:$UPDATE_REMOTE_DIR/$ARCHIVE_NAME"
+# An interrupted installer upload must leave the old feed in place. The same
+# build cannot be published twice, so check the staged image before either rename.
+local_digest="$(shasum -a 256 "$DMG_PATH" | cut -d ' ' -f 1)"
+scp -q "$DMG_PATH" "$UPDATE_SSH_TARGET:$UPDATE_REMOTE_DIR/.$INSTALLER_NAME.tmp"
+staged_digest="$(ssh "$UPDATE_SSH_TARGET" "sha256sum '$UPDATE_REMOTE_DIR/.$INSTALLER_NAME.tmp'" | cut -d ' ' -f 1)"
+[[ "$staged_digest" == "$local_digest" ]] || fail "SHA-256 mismatch for $INSTALLER_NAME"
 scp -q "$manifest" "$UPDATE_SSH_TARGET:$UPDATE_REMOTE_DIR/.update.json.tmp"
-ssh "$UPDATE_SSH_TARGET" "cd '$UPDATE_REMOTE_DIR' && chmod 644 '$ARCHIVE_NAME' .update.json.tmp && mv -f .update.json.tmp update.json"
+ssh "$UPDATE_SSH_TARGET" "cd '$UPDATE_REMOTE_DIR' && chmod 644 '$ARCHIVE_NAME' '.$INSTALLER_NAME.tmp' .update.json.tmp && mv -f '.$INSTALLER_NAME.tmp' '$INSTALLER_NAME' && mv -f .update.json.tmp update.json"
 
 served_build="$(curl -fsS --max-time 20 "$UPDATE_FEED_URL" | plutil -extract build raw -o - -)"
 archive_url="${UPDATE_FEED_URL%/*}/$ARCHIVE_NAME"
@@ -87,6 +105,13 @@ curl -fsS --max-time 60 "$archive_url" -o "$work_dir/served.zip"
 [[ "$served_build" == "$APP_BUILD" ]] && cmp -s "$ZIP_PATH" "$work_dir/served.zip" \
   || fail "the server isn't serving build $APP_BUILD correctly"
 
+installer_url="${UPDATE_FEED_URL%/*}/$INSTALLER_NAME"
+served_digest="$(ssh "$UPDATE_SSH_TARGET" "sha256sum '$UPDATE_REMOTE_DIR/$INSTALLER_NAME'" | cut -d ' ' -f 1)"
+served_length="$(curl -fsSI --max-time 20 "$installer_url" | tr -d '\r' | awk 'tolower($1) == "content-length:" { print $2 }')"
+[[ "$served_digest" == "$local_digest" && "$served_length" == "$(stat -f %z "$DMG_PATH")" ]] \
+  || fail "the server isn't serving $INSTALLER_NAME correctly"
+
 echo "Published $APP_NAME $APP_VERSION ($APP_BUILD):"
 echo "  $UPDATE_FEED_URL"
 echo "  $archive_url"
+echo "  $installer_url"
